@@ -101,9 +101,10 @@ private struct BoardBody: View {
                 Big(Act("Stop", "stop.fill", .cbRed, lit: true) { s.stopAnalysis() })
                 VStack(alignment: .leading) { Text("Analysing the game").font(.system(size: 11)); ProgressView(value: p).frame(width: 130) }.padding(8)
             } else {
+                Big(Act("Game Review", "checkmark.seal.fill", .cbGreen) { s.reviewGame() })
                 BigMenu(title: "Full Analysis", icon: "chart.xyaxis.line", tint: .cbRed) { Button("Quick, ¼ second a move") { s.analyseGame(ms: 250) }; Button("Normal, 1 second a move") { s.analyseGame(ms: 1000) }; Button("Deep, 5 seconds a move") { s.analyseGame(ms: 5000) } }
             }
-            Switches { Toggle("Evaluation Graph", isOn: $s.graph); Toggle("Evaluation Bar", isOn: Binding { s.meter != nil } set: { s.showMeter($0) }) }
+            Switches { Toggle("Evaluation Graph", isOn: $s.graph); Toggle("Evaluation Bar", isOn: $s.bar); Toggle("Best Move Arrows", isOn: $s.hints).help("Blue: the best move now. Orange: the other side’s best answer.") }
         }
         Group_("Position") {
             Big(Act("Kibitzer", "cpu.fill", lit: !s.kibitzers.isEmpty) { s.toggleKibitzer() })
@@ -162,7 +163,7 @@ private struct BoardBody: View {
     private var table: some View {
         ZStack {
             Wood.table
-            if w.three { Board3D(session: s).overlay(alignment: .leading) { if let e = s.meter { EvalBar(session: s, engine: e).padding(.leading, 10).padding(.vertical, 44) } } } else { BoardView(session: s).aspectRatio(1, contentMode: .fit).overlay(alignment: .leading) { if let e = s.meter { EvalBar(session: s, engine: e).offset(x: -28) } }.padding(.leading, s.meter == nil ? 0 : 28).padding([.horizontal, .top], 10).padding(.bottom, 44) }
+            if w.three { Board3D(session: s).overlay(alignment: .leading) { if s.bar, let e = s.meter { EvalBar(session: s, engine: e).padding(.leading, 10).padding(.vertical, 44) } } } else { BoardView(session: s).aspectRatio(1, contentMode: .fit).overlay(alignment: .leading) { if s.bar, let e = s.meter { EvalBar(session: s, engine: e).offset(x: -28) } }.padding(.leading, s.meter == nil ? 0 : 28).padding([.horizontal, .top], 10).padding(.bottom, 44) }
             if s.choosing != nil { promotion }
         }
         .overlay(alignment: .bottom) {
@@ -195,6 +196,7 @@ private struct BoardBody: View {
             case "Openings Book": BookPanel(session: s)
             case "Online": OnlinePanel(session: s)
             case "Reference": if let m = w.model ?? s.database { ReferencePanel(session: s, model: m) { Go.board(m.id, $0) } } else { empty("Open a game from a database to see its reference games.") }
+            case "Review": ReviewPanel(session: s)
             case "Table": heading; Sheet(s: s, written: false)
             case "Score sheet": heading; Sheet(s: s, written: true)
             default:

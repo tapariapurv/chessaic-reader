@@ -71,6 +71,8 @@ func markColor(_ c: Int) -> NSColor {
 final class BoardNSView: NSView {
     var position = Position.start, last: Move?, turned = false, coordinates = true, showLast = true
     var squares: [(color: Int, square: Int)] = [], arrows: [(color: Int, from: Int, to: Int)] = []
+    var hints: [Move] = []     // the best move and the best answer
+    var badge: (kind: Review.Class, square: Int)?
     var canMove = true
     var frozen: Position?      // calculation training: the pieces stay, the moves go on
     var onMove: (Int, Int) -> Void = { _, _ in }, onMark: (Int, Int, Int) -> Void = { _, _, _ in }, onScroll: (Int) -> Void = { _ in }
@@ -139,7 +141,15 @@ final class BoardNSView: NSView {
             else { c.setStrokeColor(NSColor.black.withAlphaComponent(0.28).cgColor); c.setLineWidth(cell * 0.07); c.strokeEllipse(in: r.insetBy(dx: cell * 0.06, dy: cell * 0.06)) }
         }
         if showLast, frozen == nil, let l = last, !l.isNull { arrow(c, Int(l.from), Int(l.to), NSColor(hex: 0xc62828)) }
+        for (m, hue) in zip(hints, [NSColor.systemBlue, .systemOrange]).reversed() { arrow(c, Int(m.from), Int(m.to), hue) }
         for a in arrows { arrow(c, a.from, a.to, markColor(a.color)) }
+        if let b = badge, frozen == nil {
+            // In the square's upper outer corner, kept on the board.
+            let d = cell * 0.4, r = rect(b.square), o = CGRect(x: min(r.maxX - d * 0.65, all.maxX - d), y: isFlipped ? max(r.minY - d * 0.35, all.minY) : min(r.maxY - d * 0.65, all.maxY - d), width: d, height: d)
+            c.setFillColor(b.kind.hue.cgColor); c.fillEllipse(in: o); c.setStrokeColor(.white); c.setLineWidth(d * 0.07); c.strokeEllipse(in: o)
+            let t = NSAttributedString(string: b.kind.symbol, attributes: [.font: NSFont.systemFont(ofSize: d * 0.55, weight: .heavy), .foregroundColor: NSColor.white]), z = t.size()
+            t.draw(at: CGPoint(x: o.midX - z.width / 2, y: o.midY - z.height / 2))
+        }
         if let m = marking, m.from != m.to { arrow(c, m.from, m.to, .systemGreen) }
         if let d = drag { Pieces.draw(Int(position.board[d.from]), in: CGRect(x: d.at.x - cell * 0.55, y: d.at.y - cell * 0.55, width: cell * 1.1, height: cell * 1.1), c) }
     }
@@ -196,7 +206,8 @@ struct BoardView: NSViewRepresentable {
     func updateNSView(_ v: BoardNSView, context: Context) {
         let s = session, n = s.game.nodes[s.node]
         v.position = s.position; v.turned = s.flipped; v.last = s.node > 0 ? n.move : nil; v.coordinates = coordinates; v.showLast = showLast; v.frozen = s.frozen
-        v.squares = []; v.arrows = []
+        v.squares = []; v.arrows = []; v.badge = nil; v.hints = Array(s.bestMoves)
+        if s.owner?.tab == "Review", let r = s.reviewed, let i = s.reviewIndex { v.badge = (r.entries[i].kind, Int(r.entries[i].move.to)) }
         for a in n.notes { if case .squares(let l) = a { v.squares += l }; if case .arrows(let l) = a { v.arrows += l } }
         v.onMove = { s.drop($0, $1) }; v.onMark = { s.mark($0, $1, color: $2) }; v.onScroll = { $0 > 0 ? s.forward() : s.back() }
         v.onKey = { boardKey($0, s) }

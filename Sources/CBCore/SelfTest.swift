@@ -51,6 +51,38 @@ public func selfTest() throws -> [String] {
     g.annotate(Array(v.dropLast()) + [MoveVerdict(cp: 0, mate: 1, chance: 1, depth: 9, best: [])])
     let text = PGN.write(g)
     if !text.contains("Ke7 $4") && !text.contains("Ke7??") || !text.contains("Nc6") || !text.contains("%eval #1") || g.profile.count != 4 { bad.append("annotate: \(text)") }
+    // Game review: a blunder, a sound sacrifice (Legal's mate), a slip given back, accuracies, and a second run that adds nothing.
+    func reviewed(_ pgn: String, _ cps: [Int], _ best: [String], mates: [Int: Int] = [:]) -> (Game, Review?) {
+        var g = PGN.parse(pgn)[0], p = g.start, v: [MoveVerdict] = []
+        let moves = g.mainline.map { g.nodes[$0].move }
+        for i in 0...moves.count {
+            let b = i < best.count ? best[i] : "", m = b.isEmpty ? (i < moves.count ? moves[i] : nil) : p.parseSAN(b)
+            v.append(p.legalMoves().isEmpty ? MoveVerdict(over: p) : MoveVerdict(cp: cps[i], mate: mates[i], chance: mates[i].map { $0 > 0 ? 1 : 0 } ?? winChance(cps[i]), depth: 9, best: m.map { [$0] } ?? []))
+            if i < moves.count { p.apply(moves[i]) }
+        }
+        let first = g.review(v), once = PGN.write(g), notes = g.nodes.map(\.notes.count)
+        _ = g.review(v)
+        if PGN.write(g) != once || g.nodes.map(\.notes.count) != notes { bad.append("review twice") }
+        var back = PGN.parse(once)[0]
+        _ = back.review(v)
+        if PGN.write(back) != once { bad.append("review after saving: \(PGN.write(back)) / \(once)") }
+        return (g, first)
+    }
+    let (legal, r1) = reviewed("1. e4 e5 2. Nf3 d6 3. Bc4 Bg4 4. Nc3 g6 {My own note} 5. Nxe5 Bxd1 6. Bxf7+ Ke7 7. Nd5# 1-0", [30, 30, 30, 40, 40, 50, 60, 70, 250, 250, 0, 0, 0, 0], ["", "", "", "", "", "", "", "Nc6", "", "dxe5"], mates: [10: 2, 11: 2, 12: 1])
+    if let r = r1 {
+        let k = r.entries.map(\.kind)
+        if k[8] != .brilliant || k[7] != .blunder || k[9] != .blunder || k[12] != .best || r.entries[12].note != "Checkmate." || !r.entries[9].note.hasPrefix("Allows mate in 2. ") || !r.entries[9].note.hasSuffix("dxe5 was best.") { bad.append("review classes: \(r.entries.map { "\($0.kind) \($0.note)" })") }
+        if r.white != 100 || !(20...90).contains(r.black ?? 0) || !r.fits(legal) { bad.append("review accuracy \(r.white ?? -1) \(r.black ?? -1)") }
+        let t = PGN.write(legal); if !t.contains("My own note") || !t.contains("Review: Brilliant.") || !t.contains("Review: accuracy") { bad.append("review notes: \(t)") }
+    } else { bad.append("no review") }
+    let r2 = reviewed("1. e4 e5 2. Qh5 Ke7 3. a3 *", [30, 30, 30, 0, 0, 0], ["", "", "", "Nc6", "Qxe5+", ""], mates: [4: 1]).1
+    if r2?.entries[4].kind != .miss || r2?.entries[4].note.hasPrefix("There was mate in 1 with Qxe5#") != true { bad.append("review miss: \(r2?.entries.last?.note ?? "")") }
+    var again = reviewed("1. e4 e5 2. Qh5 Ke7 *", [30, 30, 30, 0, 0], ["", "", "", "Nc6"], mates: [4: 1]).0
+    _ = again.review([30, 30, 30, 30, 90].map { MoveVerdict(cp: $0, mate: nil, chance: winChance($0), depth: 9, best: [Move(15, 21)]) })
+    let marks = again.nodes[again.mainline[3]].notes.compactMap { if case .symbols(let l) = $0 { return l }; return nil }
+    if marks != [[6]] { bad.append("review replaces its marks: \(marks)") }
+    if reviewed("1. e4 *", [30, 30], []).1?.black != nil { bad.append("review of one move") }
+    if Review(start: g.start, moves: [], verdicts: []) != nil { bad.append("review of nothing") }
     let castle = Position(fen: "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1")!
     if castle.parseUCI("e1h1") != castle.parseUCI("e1g1") || castle.parseUCI("e1a1") != castle.parseUCI("e1c1") || castle.parseUCI("e1h1") == nil { bad.append("uci castling") }
     let book = try explorerMoves(Data(#"{"moves":[{"uci":"e7e5","san":"e5","averageRating":2400,"white":3,"draws":2,"black":1}]}"#.utf8), g.position(at: g.mainline[0]))

@@ -19,9 +19,14 @@ import SwiftUI
     private(set) var kibitzers: [Engine] = []
     // Full analysis and a game against the engine, see Analysis.swift.
     var analysis: Double?
+    var review: Review?
     var analyst: Task<Void, Never>?
     var graph = true
-    private(set) var meter: Engine?              // feeds the evaluation bar, a second for each position
+    private(set) var meter: Engine?              // feeds the evaluation bar and the best move arrows, a second for each position
+    var bar = false { didSet { runMeter() } }
+    var hints = false { didSet { runMeter() } }
+    /// The best move here and the best answer to it, once the engine has looked at this position.
+    var bestMoves: ArraySlice<Move> { hints && frozen == nil && meter?.position == position ? meter?.lines.first?.pv.prefix(2) ?? [] : [] }
     var opponent: Engine?
     var engineBlack = true
     var playedFrom = 0  // moves from here on belong to the game against the engine
@@ -43,7 +48,7 @@ import SwiftUI
 
     private func reset() {
         video?.close(); video = nil; text = nil; autoplay = false; choosing = nil; solved = []; edited = false; undo = []; redo = []; hasContent = true; frozen = nil; training = false
-        stopAnalysis(); stopPlaying()
+        stopAnalysis(); stopPlaying(); review = nil
     }
     func open(_ m: DatabaseModel, _ i: Int) {
         do {
@@ -131,10 +136,10 @@ import SwiftUI
     func removeKibitzer(_ e: Engine) { e.stop(); kibitzers.removeAll { $0 === e } }
     func removeKibitzers() { kibitzers.forEach { $0.stop() }; kibitzers = [] }
     func toggleKibitzer() { if let e = kibitzers.first { removeKibitzer(e) } else { addKibitzer() } }
-    func showMeter(_ on: Bool) {
-        meter?.stop(); meter = nil
-        guard on else { return }
-        guard Engine.path != nil else { owner?.dialog = .engines; return }
+    private func runMeter() {
+        guard bar || hints else { meter?.stop(); meter = nil; return }
+        guard meter == nil else { return }
+        guard Engine.path != nil else { if bar { bar = false }; if hints { hints = false }; owner?.dialog = .engines; return }
         let e = Engine(ms: 1000); meter = e; e.start(position)
     }
     func moreLines(_ d: Int) {
@@ -142,7 +147,7 @@ import SwiftUI
         for e in kibitzers where e.running { e.stop(); e.start(position) }
     }
     /// The window is gone.
-    func end() { video?.close(); video = nil; autoplay = false; removeKibitzers(); showMeter(false); stopAnalysis(); stopPlaying() }
+    func end() { video?.close(); video = nil; autoplay = false; removeKibitzers(); bar = false; hints = false; stopAnalysis(); stopPlaying() }
 
     // MARK: Editing
 

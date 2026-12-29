@@ -7,7 +7,8 @@ let levels: [(name: String, skill: Int)] = [("Beginner", 0), ("Casual", 4), ("Cl
 
 extension Session {
     // MARK: Full analysis
-    func analyseGame(ms: Int) {
+    func reviewGame(ms: Int = 300) { owner?.tab = "Review"; analyseGame(ms: ms, review: true) }
+    func analyseGame(ms: Int, review: Bool = false) {
         guard analysis == nil else { return }
         guard Engine.path != nil else { owner?.dialog = .engines; return }
         let moves = game.mainline.map { game.nodes[$0].move }, start = game.start, e = Engine()
@@ -29,7 +30,7 @@ extension Session {
                 if i < moves.count { p.apply(moves[i]) }
             }
             guard let self, self.game.start == start, self.game.mainline.map({ self.game.nodes[$0].move }) == moves else { return }
-            self.change { $0.annotate(v) }
+            if review { var r: Review?; self.change { r = $0.review(v) }; self.review = r } else { self.change { $0.annotate(v) } }
             self.graph = true
         }
     }
