@@ -9,83 +9,59 @@
 <meta property="og:title" content="ChessAic Reader"><meta property="og:description" content="Your chess library, at home on the Mac."><meta property="og:image" content="https://tapariapurv.github.io/chessaic-reader/app.jpg">
 <link rel="icon" href="icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gloock&family=Figtree:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<nav><div class="wrap">
+<nav class="wrap">
   <a class="brand" href="#top"><img src="icon.png" alt="">ChessAic Reader</a>
-  <span class="links"><a href="#files">Files</a><a href="#app">The app</a><a href="#pieces">Pieces</a><a href="https://github.com/tapariapurv/chessaic-reader">GitHub</a></span>
+  <span class="links"><a href="#files">Files</a><a href="#boards">Boards</a><a href="https://github.com/tapariapurv/chessaic-reader">GitHub</a></span>
   <a class="cta small" href="#get">Get the app</a>
-</div></nav>
+</nav>
 
-<header class="hero wrap" id="top">
+<header class="wrap" id="top">
+  <h1>Your chess library, at&nbsp;home on the Mac.</h1>
   <div class="pitch">
-    <h1>Your chess library, at home on the Mac.</h1>
     <p>Open ChessBase databases, install trainers from an EXE or a disc, and play through every game. No Windows needed.</p>
-    <a class="cta" href="#get">Get ChessAic Reader</a>
-    <small>Apple silicon, macOS 26 or later</small>
+    <div><a class="cta" href="#get">Get ChessAic Reader</a><small>Apple silicon, macOS 26 or later</small></div>
   </div>
-  <div class="win" id="demo" tabindex="0" role="group" aria-label="Working demo of the board window. Left and right arrow keys step through the game.">
-    <div class="title"><i></i><i></i><i></i><b id="title"></b></div>
-    <div class="tools">
-      <div class="seg" role="group" aria-label="Side panel"><button data-tab="moves" aria-pressed="true">Notation</button><button data-tab="games" aria-pressed="false">Games</button></div>
-      <label>Board <select id="theme"></select></label>
-      <label>Pieces <select id="set"></select></label>
-    </div>
-    <div class="body">
-      <div class="play">
-        <div class="frame"><div id="board"></div></div>
-        <div class="pill">
-          <button id="start" aria-label="Go to the start"><svg viewBox="0 0 24 24"><path d="M5 5h3v14H5zM20 5v14L9 12z"/></svg></button>
-          <button id="back" aria-label="Previous move"><svg viewBox="0 0 24 24"><path d="M17 5v14L6 12z"/></svg></button>
-          <button id="play" aria-label="Play or pause"><svg viewBox="0 0 24 24"><path/></svg></button>
-          <button id="next" aria-label="Next move"><svg viewBox="0 0 24 24"><path d="M7 5v14l11-7z"/></svg></button>
-          <button id="flip" aria-label="Flip the board"><svg viewBox="0 0 24 24"><path d="M7 3l5 6H9v11H5V9H2zM17 21l-5-6h3V4h4v11h3z"/></svg></button>
-        </div>
-      </div>
-      <div class="side"><div id="moves"></div><div id="games" hidden></div></div>
-    </div>
-    <div class="status" id="status" aria-live="polite"></div>
-  </div>
+  <img class="shot" src="board.webp" width="2000" height="1281" alt="ChessAic Reader showing Byrne against Fischer, 1956: the board on the left, annotated notation on the right">
 </header>
 
-<section class="files wrap" id="files">
-  <div>
-    <h2>Files your Mac can't open. Until now.</h2>
-    <p class="lead">Pick one and see what you get.</p>
-    <div class="icons" role="group" aria-label="Sample files"></div>
+<section class="wrap" id="files">
+  <div class="split">
+    <h2>Every game, ready to search.</h2>
+    <p>It reads ChessBase databases (.cbh, .2cbh, .cbv), PGN files, opening books, trainer installers and disc images. Sort by player, event or opening, and preview any game before you open it.</p>
   </div>
-  <div class="win"><div class="title"><i></i><i></i><i></i><b id="fname"></b></div><div id="fbody" aria-live="polite"></div></div>
-</section>
-
-<section class="app" id="app"><div class="wrap">
-  <h2>Everything where you expect it.</h2>
-  <p class="lead">Board on the left, notation on the right, a ribbon on top. If you have used a chess database before, you already know this app.</p>
-  <img src="app.jpg" width="2000" height="1281" loading="lazy" alt="The board window with a game, its notation and the Board ribbon">
+  <img class="shot" src="games.webp" width="1800" height="1129" loading="lazy" alt="A list of twelve classic games with a preview board beside it">
   <dl>
     <div><dt>Videos convert once</dt><dd>Old Windows Media lessons are converted the first time and kept. After that they simply play.</dd></div>
     <div><dt>Write your own notes</dt><dd>Enter moves and variations, add comments, colour squares, draw arrows, and save.</dd></div>
     <div><dt>Bring an engine</dt><dd>Add any Mac UCI engine, such as Stockfish, and it analyses beside the board.</dd></div>
   </dl>
-</div></section>
+</section>
 
-<section class="pieces" id="pieces">
-  <div class="wrap"><h2>Pieces you can read at a glance.</h2></div>
-  <div id="rank" aria-hidden="true"></div>
-  <div class="wrap pick"><div id="sets" role="group" aria-label="Piece style"></div><div id="themes" role="group" aria-label="Board colour"></div></div>
+<section class="wrap boards" id="boards">
+  <div>
+    <h2>Set the board your way.</h2>
+    <p>Pick the pieces and colours you read best, or tilt the board into 3D.</p>
+    <div class="looks" role="group" aria-label="Board style">
+      <button data-look="blue" aria-pressed="true">Classic on blue</button><button data-look="wood" aria-pressed="false">Wood</button><button data-look="green" aria-pressed="false">Modern on green</button><button data-look="grey" aria-pressed="false">Blue on grey</button><button data-look="3d" aria-pressed="false">3D</button>
+    </div>
+  </div>
+  <div class="stage"><img src="look-blue.webp" width="1100" height="1081" loading="lazy" alt="The board in Classic on blue"></div>
 </section>
 
 <section class="get wrap" id="get">
   <div><h2>Get it running.</h2>
-  <p class="lead">Paste this into Terminal. It builds the app on your Mac and opens it. You need Apple's command line tools.</p></div>
+  <p>Paste this into Terminal. It builds the app on your Mac and opens it. You need Apple's command line tools.</p></div>
   <div class="term"><button id="copy">Copy</button><pre>git clone https://github.com/tapariapurv/chessaic-reader
 cd chessaic-reader
 ./build.sh
 open "ChessAic Reader.app"</pre>
   <p>For Windows Media videos, also run <code>brew install ffmpeg</code></p></div>
 </section>
-<footer class="wrap"><p>An independent project, not made or endorsed by ChessBase GmbH. ChessBase is a trademark of its owner. Classic pieces by Colin M. L. Burnett.</p><a href="https://github.com/tapariapurv/chessaic-reader">Source on GitHub</a></footer>
-<script src="pieces.js"></script><script src="chess.js"></script><script src="page.js"></script>
+<footer class="wrap"><p>An independent project, not made or endorsed by ChessBase GmbH. ChessBase is a trademark of its owner. Classic pieces by Colin&nbsp;M.&nbsp;L.&nbsp;Burnett.</p><a href="https://github.com/tapariapurv/chessaic-reader">Source on GitHub</a></footer>
+<script src="page.js"></script>
 </body>
 </html>
