@@ -8,7 +8,8 @@ A native Mac app for ChessBase databases, trainers and discs. No Windows, Wine o
 - **Videos**: Windows Media lessons are converted once (needs `brew install ffmpeg`) and kept in `~/Library/Application Support/ChessAic Reader/Converted Videos`.
 - **Engines**: Board window > Home > Create UCI Engine, then pick any Mac UCI engine such as Stockfish.
 
-Build: `./build.sh` (macOS 26 or later, Xcode command line tools).
+Download: [ChessAic-Reader.dmg](https://github.com/tapariapurv/chessaic-reader/releases/latest/download/ChessAic-Reader.dmg), then drag the app into Applications. It is not notarized, so the first time use System Settings > Privacy & Security > Open Anyway.
+Build: `./build.sh`, or `./build.sh dmg` for the disk image (macOS 26 or later, Xcode command line tools).
 Checks: `swift run -c release cbcheck [database.cbh | games.pgn]`
 
 Not supported: online database, player encyclopedia, `.cbf`, `.cbone`, `.cbcloud`, `.2cbh`, and trainers whose files are locked by ChessBase activation.

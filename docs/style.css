@@ -47,10 +47,11 @@ dd{max-width:26em}
 .get{display:grid;grid-template-columns:1fr 1.6fr;gap:2.5rem clamp(3rem,6vw,6rem);align-items:center}
 .get h2+p{margin-top:1.3rem}
 .term{position:relative;background:#061a14;border-radius:var(--r);padding:clamp(1.4rem,3vw,2.4rem);min-width:0}
-.term pre{font:400 1rem/1.9 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;padding-right:5rem}
-.term p{margin-top:1.4rem;font-size:1rem}
+.term h3{font-weight:600;font-size:1.25rem;letter-spacing:-.02em}
+.term p{margin:.35rem 0 1.6rem}
+.term p:last-child{margin-bottom:0}
+.get .cta{margin-top:2rem}
 code{font:400 .94em ui-monospace,Menlo,monospace}
-#copy{position:absolute;top:1.2rem;right:1.2rem;background:var(--raise);font-size:1rem;font-weight:500;padding:.45rem 1.05rem;border-radius:99px}
 footer{display:flex;justify-content:space-between;gap:1.5rem 4rem;padding-block:3rem;margin-top:clamp(6rem,10vw,9rem);font-size:1rem}
 footer a{white-space:nowrap}
 
@@ -58,7 +59,7 @@ footer a{white-space:nowrap}
 .wait{opacity:0;transform:translateY(24px)}
 @media (hover:hover) and (pointer:fine){
   .cta:hover{background:#f4c972}
-  .looks button:not([aria-pressed=true]):hover,#copy:hover{background:#1f5746}
+  .looks button:not([aria-pressed=true]):hover{background:#1f5746}
 }
 @media (max-width:860px){
   .split,.boards,.get,dl{grid-template-columns:minmax(0,1fr)}
@@ -66,7 +67,6 @@ footer a{white-space:nowrap}
   .pitch div{align-items:start}
   .links{display:none}.cta.small{margin-left:auto}
   footer{flex-direction:column}
-  .term pre{padding-right:0;padding-top:2.6rem}
 }
 /* On a phone, show the left part of the window at a readable size. */
 @media (max-width:560px){.shot{aspect-ratio:1/1.05;object-fit:cover;object-position:0 0;border-radius:14px}}

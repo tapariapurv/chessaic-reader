@@ -24,13 +24,6 @@ looks.forEach(b => {
   };
 });
 
-const copy = $('#copy')[0];
-copy.onclick = async () => {
-  try { await navigator.clipboard.writeText($('.term pre')[0].textContent); copy.textContent = 'Copied'; }
-  catch { getSelection().selectAllChildren($('.term pre')[0]); copy.textContent = 'Press ⌘C'; }
-  setTimeout(() => copy.textContent = 'Copy', 1600);
-};
-
 // Things below the fold rise in once.
 if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
   const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.remove('wait'); io.unobserve(e.target); } }), { rootMargin: '0px 0px -8% 0px' });

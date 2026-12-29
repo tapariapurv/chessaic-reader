@@ -15,3 +15,9 @@ cp Info.plist.in "$stage/Contents/Info.plist"
 xattr -cr "$stage"; codesign --force --sign - "$stage"
 rm -rf "ChessAic Reader.app"; ditto "$stage" "ChessAic Reader.app"
 echo "Built ChessAic Reader.app"
+if [[ "${1:-}" == dmg ]]; then  # ./build.sh dmg
+  rm -rf .build/dmg; mkdir -p .build/dmg
+  ditto "$stage" ".build/dmg/ChessAic Reader.app"; ln -s /Applications .build/dmg/Applications
+  hdiutil create -quiet -ov -fs HFS+ -format UDZO -volname "ChessAic Reader" -srcfolder .build/dmg ChessAic-Reader.dmg
+  echo "Built ChessAic-Reader.dmg"
+fi

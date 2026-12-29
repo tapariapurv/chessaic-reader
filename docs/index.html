@@ -31,7 +31,7 @@
 <section class="wrap" id="files">
   <div class="split">
     <h2>Every game, ready to search.</h2>
-    <p>It reads ChessBase databases (.cbh, .2cbh, .cbv), PGN files, opening books, trainer installers and disc images. Sort by player, event or opening, and preview any game before you open it.</p>
+    <p>It reads ChessBase databases (.cbh, .cbv, .cbz), PGN files, opening books, trainer installers and disc images. Sort by player, event or opening, and preview any game before you open it.</p>
   </div>
   <img class="shot" src="games.webp" width="1800" height="1129" loading="lazy" alt="A list of twelve classic games with a preview board beside it">
   <dl>
@@ -54,12 +54,14 @@
 
 <section class="get wrap" id="get">
   <div><h2>Get it running.</h2>
-  <p>Paste this into Terminal. It builds the app on your Mac and opens it. You need Apple's command line tools.</p></div>
-  <div class="term"><button id="copy">Copy</button><pre>git clone https://github.com/tapariapurv/chessaic-reader
-cd chessaic-reader
-./build.sh
-open "ChessAic Reader.app"</pre>
-  <p>For Windows Media videos, also run <code>brew install ffmpeg</code></p></div>
+  <p>Download the disk image, open it, and drag ChessAic Reader into Applications.</p>
+  <a class="cta" href="https://github.com/tapariapurv/chessaic-reader/releases/latest/download/ChessAic-Reader.dmg">Download for Mac</a></div>
+  <div class="term"><h3>The first time you open it</h3>
+  <p>macOS will say it can't check the app, because it isn't notarized by Apple. Click Done, open System Settings, choose Privacy &amp; Security, scroll down and click Open Anyway.</p>
+  <h3>For Windows Media videos</h3>
+  <p>Install FFmpeg with Homebrew: <code>brew install ffmpeg</code></p>
+  <h3>Prefer to build it yourself?</h3>
+  <p>The steps are in the <a href="https://github.com/tapariapurv/chessaic-reader#readme">README on GitHub</a>.</p></div>
 </section>
 <footer class="wrap"><p>An independent project, not made or endorsed by ChessBase GmbH. ChessBase is a trademark of its owner. Classic pieces by Colin&nbsp;M.&nbsp;L.&nbsp;Burnett.</p><a href="https://github.com/tapariapurv/chessaic-reader">Source on GitHub</a></footer>
 <script src="page.js"></script>
