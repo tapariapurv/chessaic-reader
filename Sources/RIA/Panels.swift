@@ -199,7 +199,7 @@ struct VideoPane: View {
         }.foregroundStyle(.white).padding(.horizontal, 10).frame(height: 46).background(LinearGradient(colors: [Color(nsColor: NSColor(hex: 0x4a4d52)), Color(nsColor: NSColor(hex: 0x24262a))], startPoint: .top, endPoint: .bottom)).environment(\.colorScheme, .dark)
     }
     private func seek(_ t: Double) { video.player.seek(to: CMTime(seconds: max(0, t), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) }
-    private func clock(_ t: Double) -> String { let s = Int(t); return String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) }
+    private func clock(_ t: Double) -> String { let s = t.isFinite ? Int(t) : 0; return String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) }
     private func round(_ t: String, _ i: String, _ d: CGFloat, _ a: @escaping () -> Void) -> some View {
         Button(action: a) { Image(systemName: i).font(.system(size: d * 0.4)).frame(width: d, height: d).background(.white.opacity(0.16), in: .circle).overlay { Circle().stroke(.white.opacity(0.35)) }.contentShape(.circle) }.buttonStyle(.plain).help(t).accessibilityLabel(t)
     }

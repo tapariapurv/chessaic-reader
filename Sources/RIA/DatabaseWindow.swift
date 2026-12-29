@@ -54,6 +54,7 @@ struct DatabaseWindow: View {
     @State private var folded = false
     @State private var place = Place.mine
     @State private var picked: URL?
+    @State private var chosen: (db: URL, game: Int)?
     @State private var find = ""
     @State private var password = ""
     @State private var files: [URL] = []
@@ -116,7 +117,7 @@ struct DatabaseWindow: View {
             Big(Act("Go Up One Level", "arrow.up.square.fill", .cbGreen, on: path != nil && path!.path != "/") { up() })
             Big(Act("Install", "square.and.arrow.down.fill", .cbGreen) { choose(install: true) })
         }
-        Group_("Board") { Big(Act("Board", "checkerboard.rectangle", .cbRed) { Go.new() }) }
+        Group_("Board") { Big(Act("Board", "checkerboard.rectangle", .cbRed) { if let c = chosen, c.db == picked { Go.board(c.db, c.game) } else { Go.new() } }) }
         Group_("Database") {
             Small(Act("Open Games List", "list.bullet.rectangle", on: model != nil) { if let u = picked { Go.list(u) } },
                   Act("Show in Finder", "magnifyingglass", on: picked != nil) { if let u = picked { NSWorkspace.shared.activateFileViewerSelecting([u]) } },
@@ -185,7 +186,7 @@ struct DatabaseWindow: View {
         VStack(spacing: 0) {
             PaneHeader(title: model.map { "Games: \($0.title)" } ?? "Games") { Button("Open Games List") { if let u = picked { Go.list(u) } }.disabled(model == nil); Toggle("Quick Board", isOn: $quick) }
             if let m = model, !m.rows.isEmpty {
-                let l = GameList(model: m, size: size, open: { Go.board(m.id, $0) }, select: { show(m, $0.first) })
+                let l = GameList(model: m, size: size, open: { Go.board(m.id, $0) }, select: { chosen = $0.first.map { (m.id, $0) }; show(m, $0.first) })
                 if quick { Split(across: true, at: $page) { l } b: { QuickBoard(session: preview) } } else { l }
             } else { Text(model?.busy == true ? "Reading…" : "No games found").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity) }
         }

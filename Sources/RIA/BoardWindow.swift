@@ -11,6 +11,7 @@ struct BoardWindow: View {
         BoardBody(w: w).frame(minWidth: 820, minHeight: 560).modifier(Chrome())
             .onAppear { w.begin(request) }.onDisappear { _ = w.session.mayLeave(cancel: false); w.session.end() }
             .onChange(of: active) { if active == .key { Go.front = w } }
+            .onChange(of: w.shown) { if let s = w.shown { request = s } else if request?.index != nil || request?.video != nil { request = BoardRequest(new: UUID()) } }
             .focusedSceneValue(\.window, w)
     }
 }

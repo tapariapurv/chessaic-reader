@@ -105,6 +105,12 @@ enum Dialog: String, Identifiable { case header, setup, goto, before, after, eng
     var kibitzerAt = 0.7
     var notes = true
     private var begun = false
+    /// What the window holds now. Its request follows, so opening a game again or reopening the app shows that game.
+    var shown: BoardRequest? {
+        if let v = session.video { return BoardRequest(db: (session.database ?? model)?.id, video: v.url) }
+        guard let m = session.database, let i = session.index else { return nil }
+        return BoardRequest(db: m.id, index: i)
+    }
 
     func begin(_ r: BoardRequest?) {
         guard !begun else { return }
