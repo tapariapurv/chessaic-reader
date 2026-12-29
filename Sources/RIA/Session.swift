@@ -17,6 +17,15 @@ import SwiftUI
     var flipped = false
     var choosing: (from: Int, to: Int)?          // waiting for the promotion piece
     private(set) var kibitzers: [Engine] = []
+    // Full analysis and a game against the engine, see Analysis.swift.
+    var analysis: Double?
+    var analyst: Task<Void, Never>?
+    var graph = true
+    private(set) var meter: Engine?              // feeds the evaluation bar, a second for each position
+    var opponent: Engine?
+    var engineBlack = true
+    var playedFrom = 0  // moves from here on belong to the game against the engine
+    var pondering = false
     weak var owner: WindowState?                 // the board window, for keys that open a dialog or tab
     var frozen: Position?                        // calculation training: the board stays as it was
     var training = false { didSet { quizMessage = "" } } // the moves to come are hidden and must be found
@@ -34,6 +43,7 @@ import SwiftUI
 
     private func reset() {
         video?.close(); video = nil; text = nil; autoplay = false; choosing = nil; solved = []; edited = false; undo = []; redo = []; hasContent = true; frozen = nil; training = false
+        stopAnalysis(); stopPlaying()
     }
     func open(_ m: DatabaseModel, _ i: Int) {
         do {
@@ -59,7 +69,8 @@ import SwiftUI
 
     private func moved() {
         position = game.position(at: node)
-        kibitzers.forEach { $0.analyse(position) }
+        kibitzers.forEach { $0.analyse(position) }; meter?.analyse(position)
+        if opponent != nil { reply() }
         quiz = nil; hintsShown = 0; quizMessage = ""
         if video == nil, !solved.contains(node) {
             for case .training(let t) in game.nodes[node].notes { quiz = t }
@@ -120,12 +131,18 @@ import SwiftUI
     func removeKibitzer(_ e: Engine) { e.stop(); kibitzers.removeAll { $0 === e } }
     func removeKibitzers() { kibitzers.forEach { $0.stop() }; kibitzers = [] }
     func toggleKibitzer() { if let e = kibitzers.first { removeKibitzer(e) } else { addKibitzer() } }
+    func showMeter(_ on: Bool) {
+        meter?.stop(); meter = nil
+        guard on else { return }
+        guard Engine.path != nil else { owner?.dialog = .engines; return }
+        let e = Engine(ms: 1000); meter = e; e.start(position)
+    }
     func moreLines(_ d: Int) {
         let n = min(max(UserDefaults.standard.integer(forKey: "multipv") + d, 1), 8); UserDefaults.standard.set(n, forKey: "multipv")
         for e in kibitzers where e.running { e.stop(); e.start(position) }
     }
     /// The window is gone.
-    func end() { video?.close(); video = nil; autoplay = false; removeKibitzers() }
+    func end() { video?.close(); video = nil; autoplay = false; removeKibitzers(); showMeter(false); stopAnalysis(); stopPlaying() }
 
     // MARK: Editing
 

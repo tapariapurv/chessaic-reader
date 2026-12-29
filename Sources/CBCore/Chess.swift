@@ -236,10 +236,11 @@ public struct Position: Hashable, Sendable {
         }
         return nil
     }
+    /// Castling may name the king's square or, as in Chess960, the rook's.
     public func parseUCI(_ s: String) -> Move? {
         guard s.count >= 4, let f = parseSquare(s.prefix(2)), let t = parseSquare(s.dropFirst(2).prefix(2)) else { return nil }
         let pr = s.count > 4 ? s.last! : " "
-        return legalMoves(from: f).first { $0.to == t && ($0.promo == 0 || kindLetters[Int($0.promo)].lowercased() == String(pr)) }
+        return legalMoves(from: f).first { (Int($0.to) == t || $0.castle && Int(rooks[(black ? 2 : 0) + ($0.to / 8 == 6 ? 1 : 0)]) == t) && ($0.promo == 0 || kindLetters[Int($0.promo)].lowercased() == String(pr)) }
     }
 
     // MARK: FEN

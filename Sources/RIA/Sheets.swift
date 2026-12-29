@@ -150,12 +150,13 @@ struct SettingsView: View {
             }
             Tab("Engine", systemImage: "cpu") {
                 Form {
-                    LabeledContent("UCI engine") { HStack { Text(Engine.path.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "None").foregroundStyle(.secondary); Button("Choose…", action: choose) } }
+                    ForEach(EngineItem.all) { EngineRow(item: $0) }
+                    LabeledContent("Default engine") { HStack { Text(Engine.path.map { EngineStore.shared.name($0) } ?? "None").foregroundStyle(.secondary); Button("Choose…", action: choose) } }
                     Stepper(threads == 0 ? "Threads: automatic" : "Threads: \(threads)", value: $threads, in: 0...ProcessInfo.processInfo.processorCount)
-                    Text("Any Mac engine that speaks UCI works, for example Stockfish. Windows engines do not.").font(.callout).foregroundStyle(.secondary)
+                    Text("Any other Mac engine that speaks UCI works too. Windows engines do not.").font(.callout).foregroundStyle(.secondary)
                 }.formStyle(.grouped)
             }
-        }.frame(width: 480).fixedSize(horizontal: false, vertical: true)
+        }.frame(width: 560).fixedSize(horizontal: false, vertical: true)
     }
     private func choose() {
         let p = NSOpenPanel(); p.message = "Choose a chess engine"; p.treatsFilePackagesAsDirectories = true

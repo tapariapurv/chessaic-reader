@@ -313,7 +313,7 @@ struct Installer {
     /// Appends games to a PGN database; other formats are read only.
     func append(_ games: [Game]) throws {
         guard let p = db as? PGNDatabase else { throw CBError("“\(title)” can only be read.") }
-        for g in games { try p.save(g, at: nil) }
+        try p.add(games)
         reload()
     }
 }

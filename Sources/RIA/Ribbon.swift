@@ -77,7 +77,7 @@ struct Group_<C: View>: View {
 /// Switches stacked on top of each other.
 struct Switches<C: View>: View {
     @ViewBuilder var items: C
-    var body: some View { VStack(alignment: .leading, spacing: 5) { items }.toggleStyle(.switch).controlSize(.mini).font(.system(size: 11)).lineLimit(1).fixedSize().padding(.horizontal, 5).padding(.top, 6) }
+    var body: some View { VStack(alignment: .trailing, spacing: 5) { items }.toggleStyle(.switch).controlSize(.mini).font(.system(size: 11)).lineLimit(1).fixedSize().padding(.horizontal, 5).padding(.top, 6) }
 }
 
 /// Title strip, tabs and the open ribbon tab. A click on the open tab folds the ribbon away.

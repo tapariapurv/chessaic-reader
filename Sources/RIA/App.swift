@@ -88,11 +88,11 @@ struct Chrome: ViewModifier {
     }
 }
 
-enum Dialog: String, Identifiable { case header, setup, goto, before, after; var id: String { rawValue } }
+enum Dialog: String, Identifiable { case header, setup, goto, before, after, engines; var id: String { rawValue } }
 
 /// One board window.
 @MainActor @Observable final class WindowState {
-    static let tabs = ["Notation", "Table", "Training", "Score sheet", "Openings Book", "Reference"]
+    static let tabs = ["Notation", "Table", "Training", "Score sheet", "Openings Book", "Online", "Reference"]
     let session = Session()
     private(set) var model: DatabaseModel?
     var dialog: Dialog?
@@ -244,6 +244,8 @@ struct Commands: SwiftUI.Commands {
             Button(s?.autoplay == true ? "Stop Replay" : "Replay") { s?.autoplay.toggle() }.keyboardShortcut("r").disabled(s == nil)
             Button("Position Setup…") { w?.dialog = .setup }.keyboardShortcut("u").disabled(s == nil)
             Divider()
+            Button("Full Analysis") { s?.analyseGame(ms: 500) }.keyboardShortcut("a", modifiers: [.command, .shift]).disabled(s == nil || s?.analysis != nil)
+            Button("Get Engines…") { w?.dialog = .engines }.disabled(s == nil)
             Button("Default Kibitzer") { s?.toggleKibitzer() }.keyboardShortcut("k").disabled(s == nil)
             Button("Remove All Kibitzers") { s?.removeKibitzers() }.disabled(s?.kibitzers.isEmpty != false)
         }

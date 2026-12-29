@@ -37,7 +37,7 @@ private struct BoardBody: View {
     }
     var body: some View {
         VStack(spacing: 0) {
-            Ribbon(title: title, tabs: ["Home", "Board", "Training", "View"], tab: $w.ribbon, folded: $w.folded) {
+            Ribbon(title: title, tabs: ["Home", "Analysis", "Board", "Training", "View"], tab: $w.ribbon, folded: $w.folded) {
                 Quick(Act("Database Window", "cylinder.split.1x2") { Go.database() }); Quick(Act("Save", "square.and.arrow.down", on: s.hasContent) { s.save() })
                 Quick(Act("Undo", "arrow.uturn.backward", on: s.canUndo) { s.undoEdit() }); Quick(Act("Redo", "arrow.uturn.forward", on: s.canRedo) { s.redoEdit() })
             } file: {
@@ -45,7 +45,7 @@ private struct BoardBody: View {
                 Button("Export PGN…") { savePanel(PGN.write(s.game), name: gameTitle(s.game.header) + ".pgn") }; Button("Export Web Page…") { w.exportHTML() }; Button("Send by E-mail…") { email([s.game], gameTitle(s.game.header)) }; Divider()
                 Button("Print Game…") { w.printGame() }; Button("Print Diagram…") { w.printBoard() }; Divider(); SettingsLink { Text("Options…") }
             } content: {
-                switch w.ribbon { case "Board": board; case "Training": training; case "View": view; default: home }
+                switch w.ribbon { case "Analysis": analysis; case "Board": board; case "Training": training; case "View": view; default: home }
             }
             Group {
                 if let t = s.text { GuideView(text: t, folder: (s.database ?? w.model)?.id.deletingLastPathComponent() ?? .homeDirectory) { w.follow($0) }.pane() }
@@ -62,6 +62,7 @@ private struct BoardBody: View {
             switch d {
             case .header: HeaderSheet(h: s.game.header) { s.setHeader($0) }
             case .setup: SetupSheet(p: s.position) { w.new($0) }
+            case .engines: EnginesSheet()
             case .goto: GotoSheet { s.go(move: $0) }
             case .before, .after: TextSheet(before: d == .before, text: s.comment(before: d == .before)) { s.setComment($0, before: d == .before) }
             }
@@ -79,14 +80,47 @@ private struct BoardBody: View {
             Small(Act("Undo", "arrow.uturn.backward", on: s.canUndo) { s.undoEdit() }, Act("Redo", "arrow.uturn.forward", on: s.canRedo) { s.redoEdit() }, Act("Game Data", "pencil.and.list.clipboard") { w.dialog = .header })
         }
         Group_("Engines") {
-            Big(Act("Default Kibitzer", "cpu.fill", lit: !s.kibitzers.isEmpty) { s.toggleKibitzer() }); Big(Act("Add Kibitzer", "plus.circle.fill", .cbGreen) { s.addKibitzer() })
+            Big(Act("Default Kibitzer", "cpu.fill", lit: !s.kibitzers.isEmpty) { s.toggleKibitzer() }); BigMenu(title: "Add Kibitzer", icon: "plus.circle.fill", tint: .cbGreen) {
+                Button("Default Engine") { s.addKibitzer() }
+                ForEach(EngineStore.shared.installed, id: \.path) { e in Button(e.name) { s.addKibitzer(e.path) } }
+                Divider(); Button("Get Engines…") { w.dialog = .engines }
+            }
             Big(Act("Remove Kibitzer", "minus.circle.fill", .cbRed, on: !s.kibitzers.isEmpty) { if let e = s.kibitzers.last { s.removeKibitzer(e) } })
-            Small(Act("Remove All Kibitzers", "xmark.circle", .cbRed, on: !s.kibitzers.isEmpty) { s.removeKibitzers() }, Act("Engine Management", "gearshape") { settings() }, Act("Create UCI Engine", "wrench.and.screwdriver") { engine() })
+            Small(Act("Remove All Kibitzers", "xmark.circle", .cbRed, on: !s.kibitzers.isEmpty) { s.removeKibitzers() }, Act("Engine Management", "gearshape") { settings() })
+            Small(Act("Get Engines", "arrow.down.circle", .cbGreen) { w.dialog = .engines }, Act("Create UCI Engine", "wrench.and.screwdriver") { engine() })
         }
         Group_("Database") {
             Big(Act("Load Previous Game", "chevron.left.square.fill", on: s.index != nil) { w.neighbour(-1) }); Big(Act("Load Next Game", "chevron.right.square.fill", on: s.index != nil) { w.neighbour(1) })
             Big(Act("Games List", "list.bullet.rectangle.fill", .cbGold, on: w.model != nil) { if let m = w.model { Go.list(m.id) } })
         }
+    }
+    @ViewBuilder private var analysis: some View {
+        Group_("Whole Game") {
+            if let p = s.analysis {
+                Big(Act("Stop", "stop.fill", .cbRed, lit: true) { s.stopAnalysis() })
+                VStack(alignment: .leading) { Text("Analysing the game").font(.system(size: 11)); ProgressView(value: p).frame(width: 130) }.padding(8)
+            } else {
+                BigMenu(title: "Full Analysis", icon: "chart.xyaxis.line", tint: .cbRed) { Button("Quick, ¼ second a move") { s.analyseGame(ms: 250) }; Button("Normal, 1 second a move") { s.analyseGame(ms: 1000) }; Button("Deep, 5 seconds a move") { s.analyseGame(ms: 5000) } }
+            }
+            Switches { Toggle("Evaluation Graph", isOn: $s.graph); Toggle("Evaluation Bar", isOn: Binding { s.meter != nil } set: { s.showMeter($0) }) }
+        }
+        Group_("Position") {
+            Big(Act("Kibitzer", "cpu.fill", lit: !s.kibitzers.isEmpty) { s.toggleKibitzer() })
+            Big(Act("Show Threat", "exclamationmark.triangle.fill", .cbGold, on: !s.kibitzers.isEmpty, lit: s.kibitzers.first?.threat == true) { s.kibitzers.first?.threat.toggle() })
+        }
+        Group_("Openings") {
+            Big(Act("Online Database", "globe", lit: w.tab == "Online") { w.tab = "Online" }); Big(Act("Openings Book", "book.closed.fill", .cbGold, lit: w.tab == "Openings Book") { w.tab = "Openings Book" })
+        }
+        Group_("Play Against the Engine") {
+            if s.opponent == nil {
+                ForEach([true, false], id: \.self) { white in
+                    BigMenu(title: white ? "Play White" : "Play Black", icon: white ? "circle" : "circle.fill", tint: .cbGrey) { ForEach(levels, id: \.skill) { l in Button(l.name) { s.play(black: white, skill: l.skill) } } }
+                }
+            } else {
+                Big(Act("End Game", "stop.fill", .cbRed, lit: true) { s.stopPlaying() }); Big(Act("Take Back", "arrow.uturn.backward", on: s.node >= s.playedFrom) { s.takeBack() })
+            }
+        }
+        Group_("Engines") { Big(Act("Get Engines", "arrow.down.circle.fill", .cbGreen) { w.dialog = .engines }) }
     }
     @ViewBuilder private var board: some View {
         Group_("Board") {
@@ -127,7 +161,7 @@ private struct BoardBody: View {
     private var table: some View {
         ZStack {
             Wood.table
-            if w.three { Board3D(session: s) } else { BoardView(session: s).aspectRatio(1, contentMode: .fit).padding([.horizontal, .top], 10).padding(.bottom, 44) }
+            if w.three { Board3D(session: s).overlay(alignment: .leading) { if let e = s.meter { EvalBar(session: s, engine: e).padding(.leading, 10).padding(.vertical, 44) } } } else { BoardView(session: s).aspectRatio(1, contentMode: .fit).overlay(alignment: .leading) { if let e = s.meter { EvalBar(session: s, engine: e).offset(x: -28) } }.padding(.leading, s.meter == nil ? 0 : 28).padding([.horizontal, .top], 10).padding(.bottom, 44) }
             if s.choosing != nil { promotion }
         }
         .overlay(alignment: .bottom) {
@@ -158,6 +192,7 @@ private struct BoardBody: View {
             TabRow(tabs: WindowState.tabs, tab: $w.tab)
             switch w.tab {
             case "Openings Book": BookPanel(session: s)
+            case "Online": OnlinePanel(session: s)
             case "Reference": if let m = w.model ?? s.database { ReferencePanel(session: s, model: m) { Go.board(m.id, $0) } } else { empty("Open a game from a database to see its reference games.") }
             case "Table": heading; Sheet(s: s, written: false)
             case "Score sheet": heading; Sheet(s: s, written: true)
@@ -165,6 +200,7 @@ private struct BoardBody: View {
                 heading
                 if let q = s.quiz { quiz(q) } else if w.tab == "Training" { empty(s.training ? "Find the next move on the board." : "Switch on Enable Training to hide the moves and guess them, or open a game with training questions.").frame(maxHeight: 90) }
                 NotationView(session: s) { w.medium($0) }
+                if w.tab == "Notation", s.graph, s.game.profile.count > 1 { EvalGraph(session: s) }
                 if w.tab == "Notation" { symbols }
             }
         }

@@ -41,3 +41,17 @@ Redistribution and use in source and binary forms, with or without modification,
 3. Neither the name of the author nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
 
 THIS SOFTWARE IS PROVIDED BY THE AUTHOR "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## Chess engines
+
+No engine is part of this app. Get Engines downloads them from their authors' own release pages, under their own licences:
+
+- Stockfish, GPL-3.0: https://github.com/official-stockfish/Stockfish
+- Reckless, AGPL-3.0: https://github.com/codedeliveryservice/Reckless
+- PlentyChess, GPL-3.0: https://github.com/Yoshie2000/PlentyChess
+- Viridithas, AGPL-3.0: https://github.com/cosmobobak/viridithas
+- Stormphrax, GPL-3.0: https://github.com/Ciekce/Stormphrax
+
+## Online data
+
+The opening explorer, cloud evaluations, tablebases and Lichess games come from lichess.org. Chess.com games come from Chess.com's public data service. This app is not made or endorsed by either.

@@ -1,0 +1,274 @@
+import CBCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Playing strengths; only Stockfish knows "Skill Level", others play at full strength.
+let levels: [(name: String, skill: Int)] = [("Beginner", 0), ("Casual", 4), ("Club Player", 9), ("Master", 15), ("Full Strength", 20)]
+
+extension Session {
+    // MARK: Full analysis
+    func analyseGame(ms: Int) {
+        guard analysis == nil else { return }
+        guard Engine.path != nil else { owner?.dialog = .engines; return }
+        let moves = game.mainline.map { game.nodes[$0].move }, start = game.start, e = Engine()
+        guard !moves.isEmpty else { return }
+        analysis = 0
+        analyst = Task { [weak self] in
+            defer { e.stop(); self?.analysis = nil; self?.analyst = nil }
+            var v: [MoveVerdict] = [], p = start
+            for i in 0...moves.count {
+                if p.legalMoves().isEmpty { v.append(MoveVerdict(over: p)) } else {
+                    let r = await e.think(p, ms: ms)
+                    if Task.isCancelled || self == nil { return }
+                    guard let m = r.move else { Library.shared.error = e.problem ?? "The engine gave no answer."; return }
+                    // Without a score nothing can be said about this move.
+                    guard let l = r.line else { Library.shared.error = "The engine gave no evaluation."; return }
+                    v.append(MoveVerdict(cp: l.cp, mate: l.mate, chance: l.white, depth: l.depth, best: l.pv.isEmpty ? [m] : l.pv))
+                }
+                self?.analysis = Double(i + 1) / Double(moves.count + 1)
+                if i < moves.count { p.apply(moves[i]) }
+            }
+            guard let self, self.game.start == start, self.game.mainline.map({ self.game.nodes[$0].move }) == moves else { return }
+            self.change { $0.annotate(v) }
+            self.graph = true
+        }
+    }
+    func stopAnalysis() { analyst?.cancel(); analyst = nil; analysis = nil }
+
+    // MARK: Playing against the engine
+    func play(black engineIsBlack: Bool, skill: Int) {
+        let path = EngineStore.shared.paths["Stockfish"] ?? Engine.path
+        guard let path else { owner?.dialog = .engines; return }
+        stopPlaying(); training = false; flipped = !engineIsBlack
+        opponent = Engine(path: path, skill: skill); engineBlack = engineIsBlack; playedFrom = game.nodes.count; reply(first: true)
+    }
+    func stopPlaying() { opponent?.stop(); opponent = nil; pondering = false }
+    /// The engine answers at the end of the line; anywhere else the game is only looked at.
+    func reply(first: Bool = false) {
+        guard let e = opponent, !pondering, position.black == engineBlack, first || game.next(node) == nil, !position.legalMoves().isEmpty else { return }
+        let p = position, n = node
+        pondering = true
+        Task { [weak self] in
+            let r = await e.think(p, ms: 700)
+            guard let self, self.opponent === e else { return }
+            self.pondering = false
+            if let m = r.move { if self.node == n, self.position == p { self.playMoves([m]) } else { self.reply() } }
+            else if let s = e.problem { self.stopPlaying(); Library.shared.error = s }
+        }
+    }
+    func takeBack() {
+        guard node >= playedFrom else { return }  // never a move of the game that was loaded
+        deleteMove(); if position.black == engineBlack, node >= playedFrom { deleteMove() }
+        if position.black == engineBlack { reply(first: true) }
+    }
+}
+
+/// White's share of the winning chances over the game. A click goes to the move.
+struct EvalGraph: View {
+    let session: Session
+    var body: some View {
+        let l = session.game.profile
+        GeometryReader { g in
+            let step = g.size.width / CGFloat(max(l.count - 1, 1)), h = g.size.height
+            ZStack(alignment: .topLeading) {
+                Color(white: 0.22)
+                Path { p in
+                    p.move(to: CGPoint(x: 0, y: h))
+                    for (i, v) in l.enumerated() { p.addLine(to: CGPoint(x: CGFloat(i) * step, y: h * (1 - v.chance))) }
+                    p.addLine(to: CGPoint(x: g.size.width, y: h)); p.closeSubpath()
+                }.fill(Color(white: 0.93))
+                Rectangle().fill(Color.gray).frame(height: 1).offset(y: h / 2)
+                if let i = l.firstIndex(where: { $0.node == session.node }) { Rectangle().fill(Color.accentColor).frame(width: 2).offset(x: min(CGFloat(i) * step, g.size.width - 2)) }
+            }.contentShape(.rect).gesture(DragGesture(minimumDistance: 0).onChanged { d in
+                let i = min(max(Int((d.location.x / step).rounded()), 0), l.count - 1); if l.indices.contains(i) { session.go(l[i].node) }
+            })
+        }.frame(height: 64).clipShape(.rect(cornerRadius: 8)).padding(8).help("White’s chances through the game")
+            .accessibilityElement().accessibilityLabel("Evaluation graph")
+    }
+}
+
+/// Who stands better right now: white's share of the bar is white's winning chance.
+struct EvalBar: View {
+    let session: Session, engine: Engine
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var held = (chance: 0.5, score: "")   // stays until the engine has something new
+    private var now: (chance: Double, score: String)? {
+        let p = session.position
+        if p.legalMoves().isEmpty { return !p.inCheck ? (0.5, "½") : p.black ? (1, "1-0") : (0, "0-1") }
+        guard engine.position == p, let l = engine.lines.first else { return nil }
+        return (l.white, l.mate.map { "M\(abs($0))" } ?? String(format: "%.1f", abs(Double(l.cp) / 100)))
+    }
+    var body: some View {
+        let white = held.chance >= 0.5, atBottom = white != session.flipped
+        GeometryReader { g in
+            ZStack(alignment: session.flipped ? .top : .bottom) {
+                Color(white: 0.2)
+                Rectangle().fill(Color(white: 0.95)).frame(height: g.size.height * held.chance)
+            }.animation(still ? nil : .easeOut(duration: 0.3), value: held.chance)
+        }
+        .overlay(alignment: atBottom ? .bottom : .top) {
+            Text(engine.problem == nil ? held.score : "!").font(.system(size: 9, weight: .semibold)).monospacedDigit().minimumScaleFactor(0.6).lineLimit(1)
+                .foregroundStyle(Color(white: white ? 0.15 : 0.95)).padding(.vertical, 4).padding(.horizontal, 1)
+        }
+        .frame(width: 22).clipShape(.rect(cornerRadius: 6)).overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.black.opacity(0.35)) }
+        .onChange(of: now?.chance, initial: true) { if let now { held = now } }.onChange(of: now?.score) { if let now { held = now } }
+        .help(engine.problem ?? "Evaluation: \(white ? "White" : "Black") \(held.score)")
+        .accessibilityElement().accessibilityLabel("Evaluation bar").accessibilityValue("\(white ? "White" : "Black") \(held.score)")
+    }
+}
+
+// MARK: Online
+
+/// Free services that need no account. They are sent the position, nothing else.
+enum Online {
+    static func get(_ url: String, _ query: [String: String] = [:]) async throws -> Data {
+        var c = URLComponents(string: url)!
+        if !query.isEmpty { c.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) } }
+        var r = URLRequest(url: c.url!, timeoutInterval: 60); r.setValue("ChessAic-Reader", forHTTPHeaderField: "User-Agent")
+        let (d, a) = try await URLSession.shared.data(for: r)
+        switch (a as? HTTPURLResponse)?.statusCode ?? 0 {
+        case 200: return d
+        case 404: throw CBError("Nothing was found under that name.")
+        case 429: throw CBError("The service asks for a short pause. Try again in a minute.")
+        default: throw CBError("The service is not available just now.")
+        }
+    }
+    struct Opening: Decodable {
+        struct Player: Decodable { let name: String, rating: Int? }
+        struct Top: Decodable, Identifiable { let id: String, winner: String?, white: Player, black: Player, year: Int? }
+        struct Name: Decodable { let eco, name: String }
+        let topGames: [Top]?, opening: Name?
+    }
+    struct Cloud: Decodable { struct PV: Decodable { let moves: String, cp: Int?, mate: Int? }; let depth: Int, pvs: [PV] }
+    struct Table: Decodable { struct M: Decodable { let uci: String }; let category: String, dtz: Int?, dtm: Int?, moves: [M] }
+}
+
+struct OnlinePanel: View {
+    let session: Session
+    @State private var moves: [BookMove] = []
+    @State private var info: Online.Opening?
+    @State private var verdict = ""
+    @State private var problem: String?
+    @State private var shown = Position.start
+    @State private var busy = true
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(info?.opening.map { "\($0.eco)  \($0.name)" } ?? "Master Games").font(.system(size: 13, weight: .semibold))
+                    if !verdict.isEmpty { Text(verdict).font(.system(size: 12)).foregroundStyle(.secondary).textSelection(.enabled) }
+                }.lineLimit(1)
+                Spacer(); Text("from Lichess").font(.system(size: 11)).foregroundStyle(.secondary)
+            }.padding(10)
+            HSplitView {
+                Group {
+                    if let problem { note(problem) } else if moves.isEmpty { note(busy ? "Loading…" : "No master game reached this position.") }
+                    else { MoveTable(position: shown, moves: moves) { m in if shown == session.position { session.playMoves([m]) } } }
+                }.frame(minWidth: 300)
+                List(info?.topGames ?? []) { t in
+                    Button { open(t.id) } label: {
+                        HStack { Text("\(t.white.name) – \(t.black.name)").lineLimit(1); Spacer(); Text(t.winner == "white" ? "1-0" : t.winner == "black" ? "0-1" : "½-½").monospacedDigit(); Text(t.year.map { String($0) } ?? "").foregroundStyle(.secondary).monospacedDigit() }.contentShape(.rect)
+                    }.buttonStyle(.plain)
+                }.frame(minWidth: 220)
+            }
+        }
+        .task(id: session.position.key) { await load(session.position) }
+    }
+    private func note(_ t: String) -> some View { Text(t).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(20).frame(maxWidth: .infinity, maxHeight: .infinity) }
+    private func load(_ p: Position) async {
+        try? await Task.sleep(for: .milliseconds(300))       // not for every move while leafing through a game
+        if Task.isCancelled { return }
+        busy = true
+        async let v = evaluate(p)
+        do {
+            let d = try await Online.get("https://explorer.lichess.org/masters", ["fen": p.fen, "moves": "20", "topGames": "15"])
+            let m = try explorerMoves(d, p), i = try JSONDecoder().decode(Online.Opening.self, from: d)
+            if Task.isCancelled { return }
+            moves = m; info = i; problem = nil
+        } catch { if Task.isCancelled { return }; moves = []; info = nil; problem = error.localizedDescription }
+        shown = p; busy = false
+        let s = await v
+        if !Task.isCancelled { verdict = s }
+    }
+    /// Endgame tables for seven pieces or fewer, else the evaluation others have already computed.
+    private func evaluate(_ p: Position) async -> String {
+        if (0..<64).filter({ p.board[$0] != 0 }).count <= 7 {
+            guard let d = try? await Online.get("https://tablebase.lichess.ovh/standard", ["fen": p.fen]), let t = try? JSONDecoder().decode(Online.Table.self, from: d) else { return "" }
+            let side = p.black ? "Black" : "White", other = p.black ? "White" : "Black"
+            let s = t.category.contains("win") ? "\(side) wins" : t.category.contains("loss") ? "\(other) wins" : t.category == "draw" ? "Draw" : ""
+            let best = t.moves.first.flatMap { p.parseUCI($0.uci) }.map { ", best is \(p.san($0, figurines: true))" } ?? ""
+            return s.isEmpty ? "" : "Endgame table: \(s)\(t.dtm.map { $0 == 0 ? "" : " (mate in \((abs($0) + 1) / 2))" } ?? "")\(best)"
+        }
+        guard let d = try? await Online.get("https://lichess.org/api/cloud-eval", ["fen": p.fen]), let c = try? JSONDecoder().decode(Online.Cloud.self, from: d), let l = c.pvs.first else { return "" }
+        var q = p, pv: [Move] = []
+        for u in l.moves.split(separator: " ").prefix(8) { guard let m = q.parseUCI(String(u)) else { break }; pv.append(m); q.apply(m) }
+        return "\(l.mate.map { "#\($0)" } ?? String(format: "%+.2f", Double(l.cp ?? 0) / 100))/\(c.depth)  \(line(pv, from: p))"
+    }
+    private func open(_ id: String) {
+        Task { do { Go.board(BoardRequest(pgn: String(decoding: try await Online.get("https://explorer.lichess.org/masters/pgn/\(id)"), as: UTF8.self))) } catch { Library.shared.error = error.localizedDescription } }
+    }
+}
+
+extension Library {
+    /// Databases games can be added to.
+    var writable: [URL] { [Self.myGames, Self.clip] + databases.filter { $0.pathExtension.lowercased() == "pgn" } }
+    func copy(_ games: [Game], to u: URL) { do { try model(u)?.append(games) } catch { self.error = error.localizedDescription } }
+
+    func newDatabase() {
+        let p = NSSavePanel(); p.message = "Name the new database"; p.nameFieldStringValue = "New Database.pgn"; p.directoryURL = Self.installed
+        if let t = UTType(filenameExtension: "pgn") { p.allowedContentTypes = [t] }
+        guard p.runModal() == .OK, let u = p.url else { return }
+        do { try Data().write(to: u); link(u); show = u } catch { self.error = error.localizedDescription }
+    }
+
+    /// The newest public games of a player, as a database of their own.
+    func download(player: String, chessCom: Bool, count: Int) {
+        let name = player.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard job == nil, !name.isEmpty, let safe = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-_"))) else { return }
+        let j = Job("Getting the games of “\(name)”"); job = j
+        Task {
+            defer { job = nil }
+            do {
+                var out = ""
+                if chessCom {
+                    struct A: Decodable { let archives: [String] }
+                    var n = 0
+                    for a in try JSONDecoder().decode(A.self, from: await Online.get("https://api.chess.com/pub/player/\(safe.lowercased())/games/archives")).archives.reversed() where n < count {
+                        guard a.hasPrefix("https://api.chess.com/") else { continue }
+                        let t = PGN.parse(String(decoding: try await Online.get(a + "/pgn"), as: UTF8.self)).prefix(count - n)
+                        out += t.map(PGN.write).joined(separator: "\n") + "\n"; n += t.count
+                        j.fraction = Double(n) / Double(count); j.detail = "\(n) games"
+                        if j.cancelled { return }
+                    }
+                } else {
+                    j.detail = "Lichess sends about 20 games a second"
+                    out = String(decoding: try await Online.get("https://lichess.org/api/games/user/\(safe)", ["max": "\(count)"]), as: UTF8.self)
+                }
+                if j.cancelled { return }
+                guard out.contains("[Event") else { throw CBError("“\(name)” has no public games there.") }
+                let base = "\(safe) (\(chessCom ? "Chess.com" : "Lichess"))"
+                var u = Self.installed.appendingPathComponent(base + ".pgn"), k = 2
+                while FileManager.default.fileExists(atPath: u.path) { u = Self.installed.appendingPathComponent("\(base) \(k).pgn"); k += 1 }
+                try out.write(to: u, atomically: true, encoding: .utf8)
+                refresh(); show = u
+            } catch { if !j.cancelled { self.error = error.localizedDescription } }
+        }
+    }
+}
+
+struct OnlineGamesSheet: View {
+    @AppStorage("onlineName") private var name = ""
+    @AppStorage("onlineSite") private var site = "Lichess"
+    @State private var count = 200
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                Picker("From", selection: $site) { Text("Lichess").tag("Lichess"); Text("Chess.com").tag("Chess.com") }.pickerStyle(.segmented)
+                TextField("Player’s user name", text: $name)
+                Picker("Newest games", selection: $count) { ForEach([50, 200, 500, 1000], id: \.self) { Text("\($0)").tag($0) } }
+            }.formStyle(.grouped)
+            HStack { Spacer(); Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction); Button("Get Games") { Library.shared.download(player: name, chessCom: site != "Lichess", count: count); dismiss() }.keyboardShortcut(.defaultAction).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty) }.padding()
+        }.frame(width: 420).fixedSize(horizontal: false, vertical: true)
+    }
+}

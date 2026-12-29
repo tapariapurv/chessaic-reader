@@ -60,6 +60,7 @@ struct DatabaseWindow: View {
     @State private var split = 0.42
     @State private var page = 0.62
     @State private var preview = Session()
+    @State private var online = false
     @AppStorage("icons") private var icons = "Big Icons"
     @AppStorage("listSize") private var size = 13.0
     @AppStorage("appearance") private var appearance = ""
@@ -74,7 +75,7 @@ struct DatabaseWindow: View {
             Ribbon(title: "Database", tabs: ["Home", "View"], tab: $tab, folded: $folded) {
                 Quick(Act("Open Database", "folder") { choose(install: false) }); Quick(Act("New Game", "plus.square") { Go.new() }); Quick(Act("Load Last Game", "clock.arrow.circlepath") { Go.last() })
             } file: {
-                Button("Open…") { choose(install: false) }; Button("Install DVD or Download…") { choose(install: true) }
+                Button("New Database…") { library.newDatabase() }; Button("Open…") { choose(install: false) }; Button("Install DVD or Download…") { choose(install: true) }
                 Divider(); SettingsLink { Text("Options…") }
             } content: { if tab == "Home" { home } else { view } }
             HStack(spacing: 8) {
@@ -92,6 +93,7 @@ struct DatabaseWindow: View {
             Button("Unlock") { [u = library.passwordFor, password] in self.password = ""; if let u { library.install([u], password: password) } }
             Button("Cancel", role: .cancel) { password = "" }
         }
+        .sheet(isPresented: $online) { OnlineGamesSheet() }
         .onAppear { fill(); if picked == nil { picked = files.first { Covers.image($0) != nil } ?? files.first } }
         .onChange(of: place) { fill(); picked = nil }
         .onChange(of: library.databases) { fill() }
@@ -108,6 +110,7 @@ struct DatabaseWindow: View {
     @ViewBuilder private var home: some View {
         Group_("Database") {
             Big(Act("Open", "folder.fill", .cbGold) { choose(install: false) })
+            Big(Act("New Database", "plus.square.fill", .cbGreen) { library.newDatabase() }); Big(Act("Online Games", "globe") { online = true })
             Big(Act("Purchased Data", "bag.fill") { library.refresh(); place = .purchased; library.addFromWhisky() })
             Big(Act("Show Contents of DVD", "opticaldisc.fill", .cbGrey) { place = .folder(URL(fileURLWithPath: "/Volumes")) })
             Big(Act("Go Up One Level", "arrow.up.square.fill", .cbGreen, on: path != nil && path!.path != "/") { up() })
@@ -247,6 +250,7 @@ struct QuickBoard: View {
     func export() { savePanel(pgn, name: model.title + ".pgn") }
     func mail() { email(games, model.title) }
     func copy() { copyText(pgn) }
+    func copy(to u: URL) { Library.shared.copy(games, to: u) }
 }
 
 struct ListWindow: View {
@@ -298,7 +302,9 @@ private struct ListBody: View {
                     Big(Act("Cross Table", "tablecells", .cbGreen, on: event != nil) { start = event; tab = "Tournaments" })
                     Big(Act("Next Tournament", "arrow.down.to.line", on: tab == "Games" && event != nil) { next() })
                 }
-                Group_("Output") { Small(Act("Export PGN", "square.and.arrow.up") { l.export() }, Act("E-mail", "envelope") { l.mail() }, Act("Copy", "doc.on.doc") { l.copy() }) }
+                Group_("Output") { Small(Act("Export PGN", "square.and.arrow.up") { l.export() }, Act("E-mail", "envelope") { l.mail() }, Act("Copy", "doc.on.doc") { l.copy() })
+                    BigMenu(title: "Copy to Database", icon: "arrow.right.doc.on.clipboard", tint: .cbGold) { ForEach(Library.shared.writable.filter { $0 != l.model.id }, id: \.self) { u in Button(u.deletingPathExtension().lastPathComponent) { l.copy(to: u) } } }
+                }
             }
             VStack(spacing: 0) {
                 TabRow(tabs: tabs, tab: Binding { tab } set: { start = nil; tab = $0 })

@@ -16,7 +16,7 @@ struct KibitzerPane: View {
                 Button("Engine Management…") { settings() }
             }
             if let p = e.problem {
-                VStack(spacing: 10) { Text(p).multilineTextAlignment(.center).foregroundStyle(.secondary); Button("Engine Management…") { settings() } }.padding(12).frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack(spacing: 10) { Text(p).multilineTextAlignment(.center).foregroundStyle(.secondary); if engine.missing { EngineRow(item: EngineItem.all[0]).frame(maxWidth: 420); Button("More Engines…") { session.owner?.dialog = .engines } } else { Button("Engine Management…") { settings() } } }.padding(12).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 HStack(spacing: 6) {
                     Text(e.lines.first?.score ?? "0.00").font(.system(size: 15, weight: .bold).monospacedDigit()).padding(.horizontal, 8).frame(height: 24).background(Color.cbRibbon).border(Color.cbLine)
@@ -24,6 +24,7 @@ struct KibitzerPane: View {
                     Spacer(minLength: 0)
                     tool(e.running ? "Stop" : "Start", e.running ? "stop.fill" : "play.fill") { e.running ? e.stop() : e.start(session.position) }
                     tool("Fewer Lines", "minus") { session.moreLines(-1) }.disabled(lines <= 1); tool("More Lines", "plus") { session.moreLines(1) }.disabled(lines >= 8)
+                    Toggle("Show Threat", systemImage: "exclamationmark.triangle", isOn: Bindable(e).threat).toggleStyle(.button).labelStyle(.iconOnly).controlSize(.small).help("Show what the other side threatens")
                     tool(e.locked ? "Unlock" : "Lock to This Position", e.locked ? "lock.fill" : "lock.open") { e.locked.toggle(); e.analyse(session.position) }
                 }.font(.system(size: 12)).padding(6)
                 ScrollView {
@@ -37,6 +38,7 @@ struct KibitzerPane: View {
                 }
             }
         }.background(Color.cbPaper)
+        .onChange(of: EngineStore.shared.paths) { if e.missing, Engine.path != nil { e.start(session.position) } }
     }
     private func copyIn(_ l: Engine.Line) { guard engine.position == session.position else { return }; let n = session.node; session.playMoves(l.pv); session.go(n) }
     private func tool(_ t: String, _ i: String, _ a: @escaping () -> Void) -> some View { Button(t, systemImage: i, action: a).labelStyle(.iconOnly).buttonStyle(.bordered).controlSize(.small).help(t) }

@@ -39,11 +39,11 @@ struct Notation {
             move(c, pos, level, number)
             number = notes(c, level)
             for v in game.nodes[n].children.dropFirst() {
-                add(level > 0 ? " (" : out.string.hasSuffix("\n") ? "[" : "\n[", plain, .secondaryLabelColor)
+                add(level > 0 ? " (" : out.string.hasSuffix("\n") ? "[" : "\n[", plain, .soft)
                 move(v, pos, level + 1, true)
                 let interrupted = notes(v, level + 1)
                 line(v, pos.after(game.nodes[v].move), level + 1, interrupted)
-                add(level == 0 ? " ]\n" : " )", plain, .secondaryLabelColor)
+                add(level == 0 ? " ]\n" : " )", plain, .soft)
                 number = true
             }
             pos.apply(game.nodes[c].move); n = c
@@ -54,7 +54,7 @@ struct Notation {
         for t in texts(node.notes, before: true) { comment(t, level) }
         if out.length > 0, !out.string.hasSuffix("\n") { add(" ", plain) }
         let f = level == 0 ? NSFont.systemFont(ofSize: size, weight: .semibold) : plain
-        let c: NSColor = level == 0 ? .labelColor : level == 1 ? .labelColor.withAlphaComponent(0.8) : .secondaryLabelColor
+        let c: NSColor = level == 0 ? .labelColor : level == 1 ? .shade(light: 0.2, dark: 0.86) : .soft
         let at = out.length
         if !p.black { add("\(p.fullmove).", f, c) } else if number { add("\(p.fullmove)...", f, c) }
         add(node.move.isNull ? "--" : p.san(node.move, figurines: figurines), f, c)
@@ -66,7 +66,7 @@ struct Notation {
         // 0x04 and 0x9e stand for a diagram.
         let s = t.replacingOccurrences(of: "\u{4}", with: "").replacingOccurrences(of: "\u{9e}", with: "")
         if s.isEmpty { return }
-        add((out.length == 0 || out.string.hasSuffix("\n") ? "" : " ") + s, plain, level == 0 ? NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(hex: 0x9ec1e8) : NSColor(hex: 0x2b5c8f) } : .secondaryLabelColor)
+        add((out.length == 0 || out.string.hasSuffix("\n") ? "" : " ") + s, plain, level == 0 ? NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(hex: 0x9ec1e8) : NSColor(hex: 0x2b5c8f) } : .soft)
     }
     /// Comments after a move; true when something was printed.
     @discardableResult private func notes(_ n: Int, _ level: Int) -> Bool {
@@ -75,9 +75,9 @@ struct Notation {
         let small = NSFont.systemFont(ofSize: size - 3)
         for a in game.nodes[n].notes {
             switch a {
-            case .eval(let v, let k, let d): add(k == 1 ? " #\(v)/\(d)" : String(format: " %+.2f/%d", Double(v) / 100, d), small, .secondaryLabelColor)
-            case .spent(let h, let m, let s): add(h > 0 ? " (\(h):\(String(format: "%02d", m)))" : " (\(m):\(String(format: "%02d", s)))", small, .secondaryLabelColor)
-            case .clock(let w, let c): add(" \(w ? "W" : "B") \(c / 360000):\(String(format: "%02d", c / 6000 % 60))", small, .secondaryLabelColor)
+            case .eval(let v, let k, let d): add(k == 1 ? " #\(v)/\(d)" : String(format: " %+.2f/%d", Double(v) / 100, d), small, .soft)
+            case .spent(let h, let m, let s): add(h > 0 ? " (\(h):\(String(format: "%02d", m)))" : " (\(m):\(String(format: "%02d", s)))", small, .soft)
+            case .clock(let w, let c): add(" \(w ? "W" : "B") \(c / 360000):\(String(format: "%02d", c / 6000 % 60))", small, .soft)
             case .media(_, let p) where !p.isEmpty: add(" ▶ \(p.split(whereSeparator: { "\\/".contains($0) }).last ?? "")", small, .controlAccentColor, [.medium: p])
             case .link(let u, let t): if let url = URL(string: u), ["http", "https"].contains(url.scheme) { add(" \(t.isEmpty ? u : t)", small, .controlAccentColor, [.link: url]) }
             case .medals(let m): add(" [\(medalList(m).joined(separator: ", "))]", small, .systemOrange)
@@ -275,4 +275,9 @@ struct GuideView: NSViewRepresentable {
         }
         return ns as String
     }
+}
+
+private extension NSColor {
+    static func shade(light: CGFloat, dark: CGFloat) -> NSColor { NSColor(name: nil) { NSColor(white: $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light, alpha: 1) } }
+    static let soft = shade(light: 0.36, dark: 0.74)  // nested lines, comments and brackets: readable on both backgrounds
 }

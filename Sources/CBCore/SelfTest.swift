@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Checks for the formats no sample file is at hand for. Returns what failed.
@@ -43,5 +44,30 @@ public func selfTest() throws -> [String] {
     }
     do { _ = try CBVArchive.extract(cbz, to: dir, password: "wrong"); bad.append("cbz wrong password") } catch is CBVArchive.WrongPassword {}
     for n in ["..\\x", "a\\..\\..\\x", "C:\\x", ""] where (try? safePath(n, in: dir)) != nil { bad.append("unsafe path \(n)") }
+    // Engine verdicts on a game: 1.e4 e5 2.Qh5 Ke7 is a blunder, with the better move as a variation.
+    var g = PGN.parse("1. e4 e5 2. Qh5 Ke7 *")[0]
+    let at = g.position(at: g.mainline[2]), nc6 = at.parseSAN("Nc6")!
+    let v = [30, 30, 30, 20, 0].map { MoveVerdict(cp: $0, mate: nil, chance: winChance($0), depth: 9, best: [nc6]) }
+    g.annotate(Array(v.dropLast()) + [MoveVerdict(cp: 0, mate: 1, chance: 1, depth: 9, best: [])])
+    let text = PGN.write(g)
+    if !text.contains("Ke7 $4") && !text.contains("Ke7??") || !text.contains("Nc6") || !text.contains("%eval #1") || g.profile.count != 4 { bad.append("annotate: \(text)") }
+    let castle = Position(fen: "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1")!
+    if castle.parseUCI("e1h1") != castle.parseUCI("e1g1") || castle.parseUCI("e1a1") != castle.parseUCI("e1c1") || castle.parseUCI("e1h1") == nil { bad.append("uci castling") }
+    let book = try explorerMoves(Data(#"{"moves":[{"uci":"e7e5","san":"e5","averageRating":2400,"white":3,"draws":2,"black":1}]}"#.utf8), g.position(at: g.mainline[0]))
+    if book.first?.wins != 1 || book.first?.losses != 3 || book.first?.games != 6 { bad.append("explorer") }
+    // An engine archive with the program one folder down.
+    let inner = dir.appendingPathComponent("pack/stockfish"), tgz = dir.appendingPathComponent("e.tar.gz")
+    try FileManager.default.createDirectory(at: inner, withIntermediateDirectories: true)
+    try "#!/bin/sh\n".write(to: inner.appendingPathComponent("stockfish-x"), atomically: true, encoding: .utf8)
+    try "text".write(to: inner.appendingPathComponent("stockfish.txt"), atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: inner.appendingPathComponent("stockfish-x").path)
+    let tar = Process(); tar.executableURL = URL(fileURLWithPath: "/usr/bin/tar"); tar.arguments = ["-czf", tgz.path, "-C", dir.appendingPathComponent("pack").path, "stockfish"]
+    try tar.run(); tar.waitUntilExit()
+    let sum = SHA256.hash(data: try Data(contentsOf: tgz)).map { String(format: "%02x", $0) }.joined()
+    if (try? unpackEngine(tgz, sha256: sum, to: dir.appendingPathComponent("out")))?.lastPathComponent != "stockfish-x" { bad.append("engine archive") }
+    let mach = Data([0xCF, 0xFA, 0xED, 0xFE, 1]), bare = dir.appendingPathComponent("bare"); try mach.write(to: bare)
+    let one = try? unpackEngine(bare, sha256: SHA256.hash(data: mach).map { String(format: "%02x", $0) }.joined(), to: dir.appendingPathComponent("out3"), named: "X")
+    if one?.lastPathComponent != "X" || !FileManager.default.isExecutableFile(atPath: one!.path) { bad.append("engine program") }
+    if (try? unpackEngine(tgz, sha256: "0", to: dir.appendingPathComponent("out2"))) != nil { bad.append("engine checksum") }
     return bad
 }

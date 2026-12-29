@@ -58,6 +58,11 @@ public final class PGNDatabase: Database {
         try d.write(to: url, options: .atomic)
         b = try Bytes(file: url); index()
     }
+    /// Appends many games in one write.
+    public func add(_ l: [Game]) throws {
+        try (b.data + Data(l.map { "\n" + PGN.write($0) + "\n" }.joined().utf8)).write(to: url, options: .atomic)
+        b = try Bytes(file: url); index()
+    }
     public func delete(_ i: Int) throws {
         try (b.slice(0, offsets[i]).data + (i + 1 < count ? b.from(offsets[i + 1]).data : Data())).write(to: url, options: .atomic)
         b = try Bytes(file: url); index()

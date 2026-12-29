@@ -61,11 +61,17 @@ struct GameList: NSViewRepresentable {
             func add(_ t: String, _ a: Selector) { let i = NSMenuItem(title: t, action: a, keyEquivalent: ""); i.target = self; m.addItem(i) }
             add("Open", #selector(openPicked)); m.addItem(.separator())
             add("Copy to Clip Database", #selector(clip)); add("Copy to My Games", #selector(mine)); add("Copy as PGN", #selector(copyText))
+            let other = Library.shared.writable.dropFirst(2)
+            if !other.isEmpty {
+                let i = NSMenuItem(title: "Copy to Database", action: nil, keyEquivalent: ""), sub = NSMenu(); i.submenu = sub; m.addItem(i)
+                for u in other { let x = NSMenuItem(title: u.deletingPathExtension().lastPathComponent, action: #selector(copyOver), keyEquivalent: ""); x.target = self; x.representedObject = u; sub.addItem(x) }
+            }
             add("Export PGN…", #selector(export))
             if model?.db is PGNDatabase { m.addItem(.separator()); add("Delete…", #selector(remove)) }
         }
         private func games() -> [Game] { guard let db = model?.db else { return [] }; return picked.compactMap { try? db.game($0) } }
-        private func add(to u: URL) { do { try Library.shared.model(u)?.append(games()) } catch { Library.shared.error = error.localizedDescription } }
+        private func add(to u: URL) { Library.shared.copy(games(), to: u) }
+        @objc private func copyOver(_ i: NSMenuItem) { if let u = i.representedObject as? URL { add(to: u) } }
         @objc private func openPicked() { if let i = picked.first { open(i) } }
         @objc private func clip() { add(to: Library.clip) }
         @objc private func mine() { add(to: Library.myGames) }
