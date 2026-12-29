@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>ChessAic Reader</string>
+<key>CFBundleDisplayName</key><string>ChessAic Reader</string>
+<key>CFBundleExecutable</key><string>RIA</string>
+<key>CFBundleIdentifier</key><string>local.ria.chessbase-reader</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleIconName</key><string>AppIcon</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
+<key>LSMinimumSystemVersion</key><string>26.0</string>
+<key>LSApplicationCategoryType</key><string>public.app-category.board-games</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>CFBundleDocumentTypes</key><array>
+<dict><key>CFBundleTypeName</key><string>Chess Database</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Default</string>
+<key>CFBundleTypeExtensions</key><array><string>cbh</string><string>cbv</string><string>cbz</string><string>ctg</string><string>pgn</string></array></dict>
+<dict><key>CFBundleTypeName</key><string>Installer or Disc Image</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>None</string>
+<key>CFBundleTypeExtensions</key><array><string>exe</string><string>iso</string><string>msi</string><string>dmg</string></array></dict>
+<dict><key>CFBundleTypeName</key><string>Folder or Disc</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>None</string>
+<key>LSItemContentTypes</key><array><string>public.folder</string><string>public.volume</string></array></dict>
+</array></dict></plist>

@@ -1,0 +1,251 @@
+import CBCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+@main struct RIAApp: App {
+    @NSApplicationDelegateAdaptor(Delegate.self) private var delegate
+    var body: some Scene {
+        Window("ChessAic Reader", id: "database") { DatabaseWindow().handlesExternalEvents(preferring: ["*"], allowing: ["*"]) }
+            .windowStyle(.hiddenTitleBar).defaultSize(width: 1060, height: 700).defaultLaunchBehavior(.presented).commands { Commands() }
+        WindowGroup(id: "list", for: URL.self) { $url in if let url { ListWindow(url: url) } }
+            .windowStyle(.hiddenTitleBar).defaultSize(width: 1180, height: 740).handlesExternalEvents(matching: [])
+        WindowGroup(id: "board", for: BoardRequest.self) { $r in BoardWindow(request: $r) }
+            .windowStyle(.hiddenTitleBar).defaultSize(width: 1280, height: 820).handlesExternalEvents(matching: [])
+        Settings { SettingsView() }
+    }
+}
+final class Delegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ n: Notification) {
+        UserDefaults.standard.register(defaults: ["figurines": true, "coordinates": true, "showLast": true, "textSize": 14.0, "multipv": 1, "folders": true])
+        NSApp.setActivationPolicy(.regular)
+        // Started in the background, macOS may open no window at all.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { if !NSApp.windows.contains(where: { $0.isVisible || $0.isMiniaturized }) { Go.database() } }
+        // ChessBase habits: outside the board and text fields, Ctrl with a letter does what ⌘ with it does.
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
+            let r = e.window?.firstResponder, m = e.modifierFlags.intersection([.command, .control, .option])
+            guard m == .control, !(r is BoardNSView), !(r is NSText), let c = e.charactersIgnoringModifiers, c.first?.isLetter == true,
+                  let k = NSEvent.keyEvent(with: .keyDown, location: e.locationInWindow, modifierFlags: e.modifierFlags.subtracting(.control).union(.command), timestamp: e.timestamp, windowNumber: e.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: e.isARepeat, keyCode: e.keyCode),
+                  NSApp.mainMenu?.performKeyEquivalent(with: k) == true else { return e }
+            return nil
+        }
+    }
+    func application(_ a: NSApplication, open urls: [URL]) { Task { @MainActor in openFiles(urls) } }
+    func applicationWillTerminate(_ n: Notification) {
+        Quit.conversions.filter(\.isRunning).forEach { $0.terminate() }
+        // What a stopped conversion leaves has a bare UUID for a name.
+        let dir = URL.cachesDirectory.appendingPathComponent("ChessAic Reader/Video")
+        for f in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] where UUID(uuidString: f.deletingPathExtension().lastPathComponent) != nil { try? FileManager.default.removeItem(at: f) }
+    }
+    func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply { Go.boards.allObjects.allSatisfy { $0.session.mayLeave() } ? .terminateNow : .terminateCancel }
+}
+
+/// What a board window shows. The same game never opens twice.
+struct BoardRequest: Codable, Hashable { var db: URL?, index: Int?, video: URL?, pgn: String?, new: UUID? }
+
+/// Opens windows from anywhere.
+@MainActor enum Go {
+    static var window: OpenWindowAction?
+    static let boards = NSHashTable<WindowState>.weakObjects()
+    static weak var front: WindowState?
+    static func database() { window?(id: "database") }
+    static func list(_ u: URL) { if Library.shared.model(u) != nil { window?(id: "list", value: u) } }
+    static func board(_ r: BoardRequest) { window?(id: "board", value: r) }
+    static func board(_ db: URL, _ i: Int) { board(BoardRequest(db: db, index: i)) }
+    static func new() { board(BoardRequest(new: UUID())) }
+    static func last() {
+        if let l = UserDefaults.standard.stringArray(forKey: "last"), l.count == 2, let i = Int(l[1]), FileManager.default.fileExists(atPath: l[0]) { board(URL(fileURLWithPath: l[0]), i) }
+    }
+}
+
+/// Databases open where they are; everything that must be unpacked is installed.
+@MainActor func openFiles(_ urls: [URL]) {
+    let direct = urls.filter { ["cbh", "pgn", "ctg"].contains($0.pathExtension.lowercased()) }, rest = urls.filter { !direct.contains($0) }
+    direct.forEach(Library.shared.link)
+    if let u = direct.first(where: { $0.pathExtension.lowercased() != "ctg" }) { Go.list(u) }
+    if !rest.isEmpty { Go.database(); Library.shared.install(rest) }
+}
+@MainActor func choose(install: Bool) {
+    let p = NSOpenPanel(); p.canChooseDirectories = true; p.allowsMultipleSelection = true
+    p.message = install ? "Choose a DVD, disc image, installer (.exe), archive (.cbv) or database to install" : "Choose a database or opening book"
+    p.prompt = install ? "Install" : "Open"
+    if p.runModal() == .OK { install ? Library.shared.install(p.urls) : openFiles(p.urls) }
+}
+@MainActor func email(_ games: [Game], _ name: String) {
+    let u = FileManager.default.temporaryDirectory.appendingPathComponent(name.replacingOccurrences(of: "/", with: "-") + ".pgn")
+    do { try games.map(PGN.write).joined(separator: "\n").write(to: u, atomically: true, encoding: .utf8) } catch { Library.shared.error = error.localizedDescription; return }
+    if let s = NSSharingService(named: .composeEmail), s.canPerform(withItems: [u]) { s.perform(withItems: [u]) } else { Library.shared.error = "No mail program is set up on this Mac." }
+}
+
+/// What all windows share: the blue strip reaches the top edge, files can be dropped anywhere.
+struct Chrome: ViewModifier {
+    @Environment(\.openWindow) private var open
+    @AppStorage("appearance") private var appearance = ""
+    func body(content: Content) -> some View {
+        content.background(Color(nsColor: .windowBackgroundColor)).ignoresSafeArea(edges: .top)
+            .dropDestination(for: URL.self) { u, _ in openFiles(u); return true }
+            .onAppear { Go.window = open }
+            .onChange(of: appearance, initial: true) { NSApp.appearance = appearance == "dark" ? NSAppearance(named: .darkAqua) : appearance == "light" ? NSAppearance(named: .aqua) : nil }
+    }
+}
+
+enum Dialog: String, Identifiable { case header, setup, goto, before, after; var id: String { rawValue } }
+
+/// One board window.
+@MainActor @Observable final class WindowState {
+    static let tabs = ["Notation", "Table", "Training", "Score sheet", "Openings Book", "Reference"]
+    let session = Session()
+    private(set) var model: DatabaseModel?
+    var dialog: Dialog?
+    var three = false
+    var ribbon = "Home"
+    var folded = false
+    var tab = "Notation"
+    var side = 0.5
+    var videoAt = 0.52
+    var kibitzerAt = 0.7
+    var notes = true
+    private var begun = false
+
+    func begin(_ r: BoardRequest?) {
+        guard !begun else { return }
+        begun = true; session.owner = self; Go.boards.add(self); Go.front = self
+        if let u = r?.db, FileManager.default.fileExists(atPath: u.path) { model = Library.shared.model(u) }
+        if let m = model, let i = r?.index, i < m.db.count { session.open(m, i) }
+        else if let v = r?.video, FileManager.default.fileExists(atPath: v.path) { session.play(v); layout("Video") }
+        else if let g = r?.pgn.flatMap({ PGN.parse($0).first }) { session.load(g) }
+        else { session.new() }
+    }
+    func nextTab() { let t = Self.tabs; tab = t[((t.firstIndex(of: tab) ?? 0) + 1) % t.count] }
+    func layout(_ n: String) {
+        notes = n != "Board Only"
+        side = ["Big Notation": 0.32, "Big Board": 0.66, "Video": 0.5][n] ?? 0.5; videoAt = 0.52; kibitzerAt = n == "Big Engine" ? 0.35 : 0.7
+    }
+    /// From a text a link opens its own window, from a game it stays here.
+    private func open(_ m: DatabaseModel, _ i: Int) { if session.text != nil { Go.board(m.id, i) } else if session.mayLeave() { session.open(m, i) } }
+    private func play(_ u: URL) { if session.text != nil { Go.board(BoardRequest(db: (session.database ?? model)?.id, video: u)) } else { session.play(u) } }
+    func neighbour(_ d: Int) { if session.mayLeave() { session.neighbour(d) } }
+    func new(_ p: Position = .start) { if session.mayLeave() { session.new(p) } }
+    /// Links in database texts: tag_game, tag_stream and plain files.
+    func follow(_ link: String) {
+        let a = link.trimmingCharacters(in: CharacterSet(charactersIn: ");")).split(separator: ",", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " '\"")) }
+        guard let kind = a.first, a.count > 1, let db = session.database?.db ?? model?.db else { return }
+        if kind == "tag_game", a.count >= 8 {
+            let hit = (0..<db.count).filter { let h = db.header($0); return !h.isText && h.white == name(a[1], a[2]) && h.black == name(a[3], a[4]) }
+            let best = hit.first { let h = db.header($0); return (a[5].isEmpty || h.event == a[5]) && (Int(a[7]) ?? 0 == 0 || h.year == Int(a[7])) } ?? hit.first
+            if let best, let m = session.database ?? model { open(m, best) } else { Library.shared.error = "The linked game was not found in this database." }
+        } else { medium(a[1]) }
+    }
+    private func name(_ last: String, _ first: String) -> String { first.isEmpty ? last : "\(last), \(first)" }
+    /// Opens a file that a game or text names, by its Windows path below the database's folder.
+    func medium(_ path: String) {
+        guard let db = session.database?.db ?? model?.db else { return }
+        let folder = db.url.deletingLastPathComponent(), file = path.replacingOccurrences(of: "\\", with: "/")
+        let side = db.url.deletingPathExtension().lastPathComponent + ".html/" + (file.split(separator: "/").last ?? "")
+        for f in [file, side] {
+            for e in ["", "mp4", "wmv"] {
+                guard var u = try? safePath(f, in: folder) else { continue }
+                if !e.isEmpty { u = u.deletingPathExtension().appendingPathExtension(e) }
+                guard FileManager.default.fileExists(atPath: u.path) else { continue }
+                let x = u.pathExtension.lowercased()
+                if ["mp4", "wmv", "wma", "wav", "mp3", "m4v", "avi", "mov"].contains(x) { play(u) }
+                else if ["jpg", "jpeg", "png", "gif", "bmp", "pdf", "txt"].contains(x) { NSWorkspace.shared.open(u) }
+                else { Library.shared.error = "“\(u.lastPathComponent)” cannot be shown." }
+                return
+            }
+        }
+        Library.shared.error = "“\(file.split(separator: "/").last ?? "")” is missing from this database’s folder."
+    }
+    func exportHTML() {
+        let n = Notation(session.game)
+        let d = (try? n.out.data(from: NSRange(location: 0, length: n.out.length), documentAttributes: [.documentType: NSAttributedString.DocumentType.html, .characterEncoding: String.Encoding.utf8.rawValue])) ?? Data()
+        let h = session.game.header, title = "<h2>\(esc(gameTitle(h)))</h2><p>\(esc([h.event, h.site, h.dateText].filter { !$0.isEmpty }.joined(separator: ", ")))</p>"
+        let s = String(decoding: d, as: UTF8.self)
+        savePanel(s.replacingOccurrences(of: "<body>", with: "<body>\(title)"), name: gameTitle(h) + ".html", type: .html)
+    }
+    private func esc(_ s: String) -> String { s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;") }
+    func printGame() {
+        let i = NSPrintInfo.shared.copy() as! NSPrintInfo; i.horizontalPagination = .fit; i.isVerticallyCentered = false
+        let v = NSTextView(frame: NSRect(x: 0, y: 0, width: i.paperSize.width - i.leftMargin - i.rightMargin, height: 100)), h = session.game.header
+        v.appearance = NSAppearance(named: .aqua)
+        let t = NSMutableAttributedString(string: "\(gameTitle(h))\n", attributes: [.font: NSFont.boldSystemFont(ofSize: 16)])
+        t.append(NSAttributedString(string: [h.event, h.site, h.dateText, h.eco].filter { !$0.isEmpty }.joined(separator: ", ") + "\n\n", attributes: [.font: NSFont.systemFont(ofSize: 11)]))
+        t.append(Notation(session.game, size: 12).out); v.textStorage!.setAttributedString(t); v.sizeToFit()
+        NSPrintOperation(view: v, printInfo: i).run()
+    }
+    func printBoard() {
+        let v = BoardNSView(frame: NSRect(x: 0, y: 0, width: 400, height: 400)); v.appearance = NSAppearance(named: .aqua); v.position = session.position; v.turned = session.flipped
+        NSPrintOperation(view: v).run()
+    }
+    func paste() {
+        guard let s = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), session.mayLeave() else { return }
+        if let p = Position(fen: s) { session.new(p) } else if let g = PGN.parse(s).first { session.load(g) } else { Library.shared.error = "The clipboard holds no game or position." }
+    }
+}
+
+extension FocusedValues { @Entry var window: WindowState?; @Entry var list: ListState? }
+
+struct Commands: SwiftUI.Commands {
+    @FocusedValue(\.window) private var w
+    @FocusedValue(\.list) private var l
+    @Environment(\.openWindow) private var open
+    @AppStorage("coordinates") private var coordinates = true
+    @AppStorage("showLast") private var showLast = true
+    @AppStorage("sounds") private var sounds = false
+    var body: some SwiftUI.Commands {
+        let s = w?.session, moved = (s?.node ?? 0) > 0, _ = Go.window = open
+        CommandGroup(replacing: .newItem) {
+            Button("New Game") { if let w { w.new() } else { Go.new() } }.keyboardShortcut("n")
+            Button("Board Window") { Go.new() }.keyboardShortcut("b")
+            Button("Open…") { choose(install: false) }.keyboardShortcut("o")
+            Button("Database Window") { Go.database() }.keyboardShortcut("0")
+            Divider()
+            Button("Install Database…") { choose(install: true) }.keyboardShortcut("i")
+            Button("Purchased Data") { Go.database(); Library.shared.addFromWhisky() }
+        }
+        CommandGroup(replacing: .saveItem) {
+            Button("Close") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut("w")
+            Button("Save") { s?.save() }.keyboardShortcut("s").disabled(s?.edited != true)
+            Button("Edit Game Data…") { w?.dialog = .header }.keyboardShortcut("d").disabled(s == nil)
+            Divider()
+            Button("Export as PGN…") { if let s { savePanel(PGN.write(s.game), name: gameTitle(s.game.header) + ".pgn") } else { l?.export() } }.keyboardShortcut("e", modifiers: [.command, .shift]).disabled(s == nil && l == nil)
+            Button("Generate HTML…") { w?.exportHTML() }.disabled(s == nil)
+            Button("E-Mail Selected Games…") { if let s { email([s.game], gameTitle(s.game.header)) } else { l?.mail() } }.disabled(s == nil && l == nil)
+        }
+        CommandGroup(replacing: .printItem) { Button("Print Game…") { w?.printGame() }.keyboardShortcut("p").disabled(s == nil); Button("Print Diagram…") { w?.printBoard() }.disabled(s == nil) }
+        CommandGroup(replacing: .undoRedo) {
+            Button("Undo") { if let s { s.undoEdit() } else { NSApp.sendAction(Selector(("undo:")), to: nil, from: nil) } }.keyboardShortcut("z").disabled(s?.canUndo == false)
+            Button("Redo") { if let s { s.redoEdit() } else { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) } }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(s?.canRedo == false)
+        }
+        CommandGroup(after: .pasteboard) {
+            Divider()
+            Button("Copy Game") { if let s { copyText(PGN.write(s.game)) } else { l?.copy() } }.keyboardShortcut("c", modifiers: [.command, .shift]).disabled(s == nil && l == nil)
+            Button("Copy Position") { if let s { copyText(s.position.fen) } }.keyboardShortcut("c", modifiers: [.command, .option]).disabled(s == nil)
+            Button("Paste Game or Position") { w?.paste() }.keyboardShortcut("v", modifiers: [.command, .shift]).disabled(s == nil)
+            Divider()
+            Button("Text After Move…") { w?.dialog = .after }.disabled(s == nil); Button("Text Before Move…") { w?.dialog = .before }.disabled(!moved)
+            Button("Promote Variation") { s?.promote() }.disabled(!moved); Button("Delete Variation") { s?.deleteVariation() }.keyboardShortcut("y").disabled(!moved)
+            Button("Delete Remaining Moves") { s?.deleteRemaining() }.disabled(s == nil); Button("Delete Previous Moves") { s?.deletePrevious() }.disabled(!moved)
+            Button("Delete All Variations") { s?.clearVariations() }.disabled(s == nil); Button("Delete All Commentary") { s?.clearNotes() }.disabled(s == nil)
+            Button("Delete All Variations and Commentary") { s?.clearAll() }.keyboardShortcut("y", modifiers: [.command, .shift]).disabled(s == nil)
+        }
+        CommandGroup(before: .sidebar) {
+            Button(l == nil ? "Flip Board" : "Filter List…") { if let l { l.search = true } else { s?.flipped.toggle() } }.keyboardShortcut("f").disabled(s == nil && l == nil)
+            Button(w?.three == true ? "Board 2D" : "3D Board") { w?.three.toggle() }.disabled(s == nil)
+            Toggle("Coordinates", isOn: $coordinates); Toggle("Show Arrows", isOn: $showLast); Toggle("Board Sounds", isOn: $sounds)
+            Menu("Layout") { ForEach(layouts, id: \.0) { n in Button(n.0) { w?.layout(n.0) } } }.disabled(w == nil)
+            Divider()
+        }
+        CommandMenu("Game") {
+            Button("Load Next Game") { w?.neighbour(1) }.keyboardShortcut(.downArrow).disabled(s?.index == nil); Button("Load Previous Game") { w?.neighbour(-1) }.keyboardShortcut(.upArrow).disabled(s?.index == nil)
+            Button("Load Last Game") { Go.last() }
+            Divider()
+            Button("Go to Move…") { w?.dialog = .goto }.keyboardShortcut("g").disabled(s == nil)
+            Button("Go to Game Start") { s?.toStart() }.keyboardShortcut(.leftArrow).disabled(s == nil); Button("Go to Game End") { s?.toEnd() }.keyboardShortcut(.rightArrow).disabled(s == nil)
+            Button(s?.autoplay == true ? "Stop Replay" : "Replay") { s?.autoplay.toggle() }.keyboardShortcut("r").disabled(s == nil)
+            Button("Position Setup…") { w?.dialog = .setup }.keyboardShortcut("u").disabled(s == nil)
+            Divider()
+            Button("Default Kibitzer") { s?.toggleKibitzer() }.keyboardShortcut("k").disabled(s == nil)
+            Button("Remove All Kibitzers") { s?.removeKibitzers() }.disabled(s?.kibitzers.isEmpty != false)
+        }
+    }
+}

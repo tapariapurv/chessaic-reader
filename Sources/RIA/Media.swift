@@ -1,0 +1,214 @@
+import AVFoundation
+import CBCore
+import SwiftUI
+
+/// Plays a trainer video and moves the board with it.
+@MainActor @Observable final class VideoModel {
+    let url: URL
+    let player = AVPlayer()
+    private(set) var events: [SyncEvent] = []
+    private(set) var converting: Double?
+    private(set) var problem: String?
+    private weak var session: Session?
+    private var observer: Any?
+    private var applied = -1
+    private var job: Process?
+    /// Off while the user explores the board; Resume or Play turns it on again.
+    var follows = true { didSet { if follows, !oldValue { applied = -1; tick(player.currentTime().seconds) } } }
+
+    init(_ u: URL, session: Session) {
+        url = u; self.session = session
+        observer = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10), queue: .main) { [weak self] t in
+            MainActor.assumeIsolated { self?.tick(t.seconds) }
+        }
+        Task {
+            events = await Task.detached { (try? Sync.events(for: u)) ?? [] }.value
+            tick(0)
+        }
+        Task { await prepare() }
+    }
+    func close() {
+        player.pause()
+        if let observer { player.removeTimeObserver(observer) }
+        observer = nil; job?.terminate()
+    }
+
+    private func prepare() async {
+        guard ["wmv", "wma", "avi", "asf"].contains(url.pathExtension.lowercased()) else { return start(url) }
+        do { start(try await Self.convert(url, started: { self.job = $0 }) { self.converting = $0 }) }
+        catch is CancellationError {}
+        catch { problem = error.localizedDescription }
+        converting = nil
+    }
+    private func start(_ u: URL) { player.replaceCurrentItem(with: AVPlayerItem(url: u)); player.play() }
+
+    private func tick(_ seconds: Double) {
+        guard follows, let session, seconds.isFinite, !events.isEmpty else { return }
+        let ms = Int(seconds * 1000)
+        var i = events.partitioningIndex { $0.ms > ms } - 1
+        guard i >= 0, i != applied else { return }
+        // Going back, or jumping ahead, replays from the last full position.
+        var from = applied + 1
+        if i < applied || i - applied > 1 { from = events[...i].lastIndex { if case .load = $0.action { return true }; return false } ?? 0 }
+        swap(&i, &applied)
+        for k in from...applied { session.apply(events[k].action) }
+    }
+
+    /// Not in Caches: macOS empties that when the disk fills up, and the video would have to be converted again.
+    static let videos: URL = {
+        let fm = FileManager.default, dir = Library.installed.deletingLastPathComponent().appendingPathComponent("Converted Videos")
+        let old = URL.cachesDirectory.appendingPathComponent("ChessAic Reader/Video")
+        if !fm.fileExists(atPath: dir.path) { try? fm.createDirectory(at: dir.deletingLastPathComponent(), withIntermediateDirectories: true); try? fm.moveItem(at: old, to: dir) }
+        return dir
+    }()
+    static var ffmpeg: URL? {
+        ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/opt/local/bin/ffmpeg"].map { URL(fileURLWithPath: $0) }.first { FileManager.default.isExecutableFile(atPath: $0.path) }
+    }
+
+    /// macOS cannot play Windows Media, so the file is converted once and kept for good.
+    static func convert(_ src: URL, started: @escaping (Process) -> Void, progress: @escaping (Double) -> Void) async throws -> URL {
+        let a = try FileManager.default.attributesOfItem(atPath: src.path)
+        let dir = videos
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let audio = src.pathExtension.lowercased() == "wma"
+        let out = dir.appendingPathComponent("\(src.deletingPathExtension().lastPathComponent)-\(a[.size] as? Int ?? 0).\(audio ? "m4a" : "mp4")")
+        if FileManager.default.fileExists(atPath: out.path) { return out }
+        guard let ffmpeg else { throw CBError("This is a Windows Media video. To play it, install the free converter FFmpeg (in Terminal: brew install ffmpeg) and open it again.") }
+        let tmp = dir.appendingPathComponent("\(UUID().uuidString).\(out.pathExtension)")
+        let p = Process(), pipe = Pipe()
+        p.executableURL = ffmpeg
+        p.arguments = ["-nostdin", "-v", "error", "-stats_period", "0.3", "-progress", "pipe:1", "-i", src.path]
+            + (audio ? ["-vn"] : ["-c:v", "h264_videotoolbox", "-q:v", "60", "-pix_fmt", "yuv420p"]) + ["-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", tmp.path]
+        p.standardOutput = pipe; p.standardError = FileHandle.nullDevice
+        let total = Double(asfDuration(src))
+        progress(0)
+        let code: Int32 = try await withCheckedThrowingContinuation { c in
+            pipe.fileHandleForReading.readabilityHandler = { h in
+                let s = String(decoding: h.availableData, as: UTF8.self)
+                if let r = s.range(of: "out_time_us=", options: .backwards), let us = Double(s[r.upperBound...].prefix { $0.isNumber }), total > 0 {
+                    DispatchQueue.main.async { progress(min(us / 1000 / total, 1)) }
+                }
+            }
+            p.terminationHandler = { p in pipe.fileHandleForReading.readabilityHandler = nil; c.resume(returning: p.terminationStatus) }
+            do { try p.run(); started(p); DispatchQueue.main.async { Quit.conversions.append(p) } } catch { c.resume(throwing: error) }
+        }
+        guard code == 0 else {
+            try? FileManager.default.removeItem(at: tmp)
+            if code == 255 || code == 15 { throw CancellationError() }
+            throw CBError("“\(src.lastPathComponent)” could not be converted. If it belongs to a trainer that needs activation, it opens only in ChessBase’s own program.")
+        }
+        try? FileManager.default.removeItem(at: out)
+        try FileManager.default.moveItem(at: tmp, to: out)
+        return out
+    }
+    /// Play time in ms from the ASF File Properties object.
+    nonisolated static func asfDuration(_ u: URL) -> Int {
+        guard let h = try? FileHandle(forReadingFrom: u), let d = try? h.read(upToCount: 1 << 16) else { return 0 }
+        let guid = Data([0xa1, 0xdc, 0xab, 0x8c, 0x47, 0xa9, 0xcf, 0x11, 0x8e, 0xe4, 0x00, 0xc0, 0x0c, 0x20, 0x53, 0x65])
+        guard let r = d.range(of: guid) else { return 0 }
+        let b = Bytes(d.subdata(in: r.lowerBound..<min(d.count, r.lowerBound + 104)))
+        return max(0, b.le64(64) / 10000 - b.le64(80))
+    }
+}
+
+extension Array {
+    /// First index where `p` turns true, for a list sorted that way.
+    func partitioningIndex(_ p: (Element) -> Bool) -> Int {
+        var lo = 0, hi = count
+        while lo < hi { let m = (lo + hi) / 2; if p(self[m]) { hi = m } else { lo = m + 1 } }
+        return lo
+    }
+}
+
+/// A UCI chess engine the user has chosen.
+@MainActor @Observable final class Engine {
+    nonisolated var key: ObjectIdentifier { ObjectIdentifier(self) }
+    struct Line: Identifiable { let id: Int; var depth = 0, score = "", pv: [Move] = [], white = 0.0 }
+    private(set) var lines: [Line] = []
+    private(set) var name = ""
+    private(set) var speed = ""
+    private(set) var problem: String?
+    private(set) var position: Position?
+    var running: Bool { process != nil }
+    private var process: Process?
+    private var input: FileHandle?
+    private var buffer = Data()
+    private var waiting: Position?
+    private var thinking = false
+    private var ready = false
+    private let own: String?
+    var locked = false       // keeps analysing its position while the board moves on
+    init(path: String? = nil) { own = path }
+
+    static var path: String? {
+        let p = UserDefaults.standard.string(forKey: "engine") ?? ""
+        return ([p] + ["/opt/homebrew/bin/stockfish", "/usr/local/bin/stockfish", "/opt/homebrew/bin/lc0"]).first { !$0.isEmpty && FileManager.default.isExecutableFile(atPath: $0) }
+    }
+
+    func start(_ p: Position) {
+        guard process == nil else { return analyse(p) }
+        guard let path = own ?? Self.path else { problem = "No engine is set up. Choose a Mac chess engine such as Stockfish in Settings."; return }
+        problem = nil; ready = false; thinking = false; buffer = Data(); name = URL(fileURLWithPath: path).lastPathComponent
+        let pr = Process(), i = Pipe(), o = Pipe()
+        pr.executableURL = URL(fileURLWithPath: path); pr.standardInput = i; pr.standardOutput = o; pr.standardError = FileHandle.nullDevice
+        o.fileHandleForReading.readabilityHandler = { [weak self] h in
+            let d = h.availableData
+            if d.isEmpty { h.readabilityHandler = nil; return }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.receive(d) } }
+        }
+        pr.terminationHandler = { [weak self] dead in DispatchQueue.main.async { MainActor.assumeIsolated { if self?.process === dead { self?.process = nil; self?.problem = "The engine has stopped." } } } }
+        do { try pr.run() } catch { problem = "The engine could not be started: \(error.localizedDescription)"; return }
+        process = pr; input = i.fileHandleForWriting; waiting = p
+        send("uci")
+    }
+    func stop() { send("quit"); let p = process; process = nil; input = nil; lines = []; DispatchQueue.main.asyncAfter(deadline: .now() + 1) { if p?.isRunning == true { p?.terminate() } } }
+    func analyse(_ p: Position) {
+        guard process != nil, !locked, p != position || waiting != nil else { return }
+        waiting = p
+        if thinking { send("stop") } else { go() }
+    }
+    private func go() {
+        guard ready, let p = waiting else { return }
+        waiting = nil; position = p; lines = []
+        if p.legalMoves().isEmpty { return }
+        thinking = true
+        send("position fen \(p.fen)"); send("go infinite")
+    }
+    private func send(_ s: String) { try? input?.write(contentsOf: Data((s + "\n").utf8)) }
+
+    private func receive(_ d: Data) {
+        buffer += d
+        while let nl = buffer.firstIndex(of: 10) {
+            let line = String(decoding: buffer[buffer.startIndex..<nl], as: UTF8.self).trimmingCharacters(in: .whitespaces)
+            buffer = buffer.subdata(in: buffer.index(after: nl)..<buffer.endIndex)
+            let w = line.split(separator: " ").map(String.init)
+            switch w.first {
+            case "id" where w.count > 2 && w[1] == "name": name = w[2...].joined(separator: " ")
+            case "uciok":
+                let d = UserDefaults.standard
+                send("setoption name MultiPV value \(max(1, d.integer(forKey: "multipv")))")
+                send("setoption name Threads value \(d.integer(forKey: "threads") > 0 ? d.integer(forKey: "threads") : max(1, ProcessInfo.processInfo.activeProcessorCount / 2))")
+                send("isready")
+            case "readyok": ready = true; go()
+            case "bestmove": thinking = false; if waiting != nil { go() }
+            case "info": if waiting == nil { info(w) }
+            default: break
+            }
+        }
+    }
+    private func info(_ w: [String]) {
+        guard let p = position, let k = w.firstIndex(of: "pv"), !w.contains("upperbound"), !w.contains("lowerbound") else { return }
+        func num(_ n: String) -> Int? { w.firstIndex(of: n).flatMap { $0 + 1 < w.count ? Int(w[$0 + 1]) : nil } }
+        var l = Line(id: num("multipv") ?? 1); l.depth = num("depth") ?? 0
+        let sign = p.black ? -1 : 1
+        if let m = num("mate") { l.score = "#\(m * sign)"; l.white = m * sign > 0 ? 1 : 0 }
+        else if let c = num("cp") { let v = Double(c * sign) / 100; l.score = String(format: "%+.2f", v); l.white = 1 / (1 + exp(-v * 0.37)) }
+        var q = p
+        for u in w[(k + 1)...].prefix(14) { guard let m = q.parseUCI(u) else { break }; l.pv.append(m); q.apply(m) }
+        if let i = lines.firstIndex(where: { $0.id == l.id }) { lines[i] = l } else { lines.append(l); lines.sort { $0.id < $1.id } }
+        if let n = num("nps") { speed = n > 1_000_000 ? String(format: "%.1f MN/s", Double(n) / 1e6) : "\(n / 1000) kN/s" }
+    }
+}
+
+/// Conversions to stop when the app quits; ffmpeg would go on without it.
+@MainActor enum Quit { static var conversions: [Process] = [] }
