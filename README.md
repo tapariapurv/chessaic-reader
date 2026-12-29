@@ -7,7 +7,8 @@ A native Mac app for ChessBase databases, trainers and discs. No Windows, Wine o
 - **Your games** are saved in *My Games*, in `~/Library/Application Support/ChessAic Reader/Library`.
 - **Videos**: Windows Media lessons are converted once (needs `brew install ffmpeg`) and kept in `~/Library/Application Support/ChessAic Reader/Converted Videos`.
 - **Engines**: Board window > Analysis > Get Engines installs Stockfish, Reckless, PlentyChess, Viridithas or Stormphrax with one click. Any other Mac UCI engine works through Create UCI Engine.
-- **Analysis**: Full Analysis of a game with move marks and an evaluation graph, an evaluation bar you can switch on or off, Show Threat, and play against the engine from any position.
+- **Game Review**: an accuracy score for each player, every move rated from Brilliant to Blunder, and notes on the moves that mattered, all worked out on your Mac.
+- **Analysis**: Full Analysis of a game with move marks and an evaluation graph, an evaluation bar and best move arrows you can switch on or off, Show Threat, and play against the engine from any position.
 - **Openings and endgames**: the Online tab shows master games, cloud evaluations and endgame tablebases from Lichess. It needs the internet, but no account.
 - **Databases**: make your own, copy games between them, and download any player's public games from Lichess or Chess.com.
 
