@@ -5,146 +5,87 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ChessAic Reader: your chess library, native on the Mac</title>
 <meta name="description" content="A native Mac reader for ChessBase databases, trainers and discs. No Windows needed.">
+<meta name="theme-color" content="#0b2c22">
+<meta property="og:title" content="ChessAic Reader"><meta property="og:description" content="Your chess library, at home on the Mac."><meta property="og:image" content="https://tapariapurv.github.io/chessaic-reader/app.jpg">
 <link rel="icon" href="icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gloock&family=Figtree:wght@400;600&display=swap">
-<style>
-:root{--felt:#0d3529;--deep:#08261d;--cream:#f4e7cb;--soft:#b9cdbd;--brass:#e0ad4f;--light:#efd9b0;--dark:#a56d43;--ease:cubic-bezier(.23,1,.32,1)}
-*{box-sizing:border-box;margin:0}
-html{scroll-behavior:smooth}
-body{background:radial-gradient(90% 70rem at 75% 0,#1a5341,transparent),var(--felt);color:var(--cream);font:400 1.125rem/1.6 Figtree,sans-serif;-webkit-font-smoothing:antialiased}
-.wrap{width:min(1180px,100% - 2.5rem);margin-inline:auto}
-h1,h2,h3{font-family:Gloock,serif;font-weight:400;line-height:1.05;letter-spacing:-.01em;text-wrap:balance}
-h1{font-size:clamp(2.7rem,5.6vw,4.9rem)}h2{font-size:clamp(2rem,4vw,3.2rem)}h3{font-size:1.5rem;margin-bottom:.4rem}
-p{text-wrap:pretty}a{color:inherit}
-nav{display:flex;align-items:center;gap:.7rem;padding:1.4rem 0;font-weight:600}
-nav img{width:36px;height:36px}nav a{margin-left:auto;text-underline-offset:.25em}
-.hero{display:grid;grid-template-columns:1fr minmax(0,33rem);gap:clamp(2rem,6vw,5rem);align-items:center;padding:2rem 0 6rem}
-.hero p{color:var(--soft);font-size:1.25rem;max-width:30rem;margin:1.4rem 0 2rem}
-.cta{display:inline-block;background:var(--brass);color:#2a1a05;font-weight:600;text-decoration:none;padding:.9rem 1.7rem;border-radius:99px}
-small{display:block;margin-top:.9rem;color:var(--soft);font-size:.95rem}
-.table{background:linear-gradient(150deg,#5b2f1c,#38190d);padding:clamp(.7rem,2vw,1.2rem);border-radius:22px;box-shadow:0 40px 70px -20px #00100acc,inset 0 1px #ffffff2e}
-#board{position:relative;aspect-ratio:1;border-radius:6px;overflow:hidden;background:repeating-conic-gradient(var(--dark) 0 25%,var(--light) 0 50%) 0 0/25% 25%}
-#board i{position:absolute;inset:0 auto auto 0;width:12.5%;height:12.5%;background:center/92% no-repeat;transition:transform .32s var(--ease),opacity .2s ease-out;filter:drop-shadow(0 2px 1px #0005)}
-#board b{position:absolute;inset:0 auto auto 0;width:12.5%;height:12.5%;background:#e0ad4f8c}
-.bar{display:flex;align-items:center;gap:.3rem;padding-top:.8rem}
-#said{margin-left:auto;font-weight:600;font-variant-numeric:tabular-nums}
-button{font:inherit;color:var(--cream);background:#ffffff14;border:0;border-radius:99px;cursor:pointer;min-height:44px}
-.bar button{width:44px;display:grid;place-items:center}.bar svg{width:18px;fill:currentColor}
-.styles{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:1.1rem;justify-content:center}
-.styles button{display:flex;align-items:center;gap:.2rem;padding:.2rem .75rem .2rem .35rem;font-size:.9rem}
-.styles img{width:30px}.styles [aria-pressed=true]{background:var(--cream);color:var(--deep)}
-button,.cta{transition:transform .12s var(--ease),background-color .16s ease-out}button:active,.cta:active{transform:scale(.97)}
-:focus-visible{outline:3px solid var(--brass);outline-offset:3px}
-@media(hover:hover){.bar button:hover{background:#ffffff2b}.styles [aria-pressed=false]:hover{background:#ffffff2b}.cta:hover{background:#f0c16a}}
-.app{background:var(--cream);color:var(--deep);padding:6rem 0}
-.app p{max-width:38rem;margin:1.1rem 0 2.6rem}
-.app img{display:block;width:100%;height:auto;border-radius:14px;box-shadow:0 0 0 1px #08261d22,0 40px 70px -30px #08261d99}
-.does{padding:6rem 0;display:grid;grid-template-columns:1fr 1.5fr;gap:3rem}
-.does li{padding:1.5rem 0;border-top:1px solid #ffffff2b}.does li:first-child{border:0;padding-top:.4rem}
-ul{list-style:none;padding:0}.does p{color:var(--soft)}
-.get{background:var(--deep);padding:6rem 0}
-.get ul{margin:1.6rem 0 2.2rem;max-width:42rem;color:var(--soft)}.get li{margin:.6rem 0}
-code{font:.92em ui-monospace,Menlo,monospace;color:var(--cream);background:#ffffff14;padding:.15em .45em;border-radius:6px}
-footer{background:var(--deep);color:var(--soft);font-size:.92rem;padding-bottom:3rem}
-@media(max-width:860px){.hero,.does{grid-template-columns:minmax(0,1fr)}.hero{padding:1rem 0 4rem}.app,.does,.get{padding-block:4rem}}
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition-duration:.01ms!important}}
-</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gloock&family=Figtree:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div class="wrap">
-<nav><img src="icon.png" alt="">ChessAic Reader<a href="https://github.com/tapariapurv/chessaic-reader">GitHub</a></nav>
-<header class="hero">
-  <div>
+<nav><div class="wrap">
+  <a class="brand" href="#top"><img src="icon.png" alt="">ChessAic Reader</a>
+  <span class="links"><a href="#files">Files</a><a href="#app">The app</a><a href="#pieces">Pieces</a><a href="https://github.com/tapariapurv/chessaic-reader">GitHub</a></span>
+  <a class="cta small" href="#get">Get the app</a>
+</div></nav>
+
+<header class="hero wrap" id="top">
+  <div class="pitch">
     <h1>Your chess library, at home on the Mac.</h1>
     <p>Open ChessBase databases, install trainers from an EXE or a disc, and play through every game. No Windows needed.</p>
     <a class="cta" href="#get">Get ChessAic Reader</a>
-    <small>For Macs with Apple silicon, macOS 26 or later.</small>
+    <small>Apple silicon, macOS 26 or later</small>
   </div>
-  <div>
-    <div class="table">
-      <div id="board" role="img" aria-label="Board showing Morphy's Opera Game, Paris 1858"></div>
-      <div class="bar">
-        <button id="start" aria-label="Go to the start"><svg viewBox="0 0 24 24"><path d="M5 5h3v14H5zM20 5v14L9 12z"/></svg></button>
-        <button id="back" aria-label="Previous move"><svg viewBox="0 0 24 24"><path d="M17 5v14L6 12z"/></svg></button>
-        <button id="play" aria-label="Play or pause"><svg viewBox="0 0 24 24"><path/></svg></button>
-        <button id="next" aria-label="Next move"><svg viewBox="0 0 24 24"><path d="M7 5v14l11-7z"/></svg></button>
-        <span id="said"></span>
-      </div>
+  <div class="win" id="demo" tabindex="0" role="group" aria-label="Working demo of the board window. Left and right arrow keys step through the game.">
+    <div class="title"><i></i><i></i><i></i><b id="title"></b></div>
+    <div class="tools">
+      <div class="seg" role="group" aria-label="Side panel"><button data-tab="moves" aria-pressed="true">Notation</button><button data-tab="games" aria-pressed="false">Games</button></div>
+      <label>Board <select id="theme"></select></label>
+      <label>Pieces <select id="set"></select></label>
     </div>
-    <div class="styles" role="group" aria-label="Piece style"></div>
+    <div class="body">
+      <div class="play">
+        <div class="frame"><div id="board"></div></div>
+        <div class="pill">
+          <button id="start" aria-label="Go to the start"><svg viewBox="0 0 24 24"><path d="M5 5h3v14H5zM20 5v14L9 12z"/></svg></button>
+          <button id="back" aria-label="Previous move"><svg viewBox="0 0 24 24"><path d="M17 5v14L6 12z"/></svg></button>
+          <button id="play" aria-label="Play or pause"><svg viewBox="0 0 24 24"><path/></svg></button>
+          <button id="next" aria-label="Next move"><svg viewBox="0 0 24 24"><path d="M7 5v14l11-7z"/></svg></button>
+          <button id="flip" aria-label="Flip the board"><svg viewBox="0 0 24 24"><path d="M7 3l5 6H9v11H5V9H2zM17 21l-5-6h3V4h4v11h3z"/></svg></button>
+        </div>
+      </div>
+      <div class="side"><div id="moves"></div><div id="games" hidden></div></div>
+    </div>
+    <div class="status" id="status" aria-live="polite"></div>
   </div>
 </header>
-</div>
-<section class="app"><div class="wrap">
-  <h2>Everything where you expect it.</h2>
-  <p>Board on the left, notation on the right, a ribbon on top. If you have used a chess database before, you already know this app.</p>
-  <img src="app.jpg" width="2000" height="1281" loading="lazy" alt="The board window with a game, its notation and the Board ribbon">
-</div></section>
-<section class="wrap does">
-  <h2>Drop it in. It opens.</h2>
-  <ul>
-    <li><h3>Databases</h3><p>Reads <code>.cbh</code> and <code>.pgn</code> files right where they are, with comments, variations and coloured arrows, plus <code>.ctg</code> opening books.</p></li>
-    <li><h3>Trainers and discs</h3><p>Drop an <code>.exe</code> trainer or an <code>.iso</code> disc on the window. EXE files are unpacked, never run.</p></li>
-    <li><h3>Video lessons</h3><p>The board follows the lecture. Old Windows Media videos are converted once and kept, so next time they simply play.</p></li>
-    <li><h3>Your own games</h3><p>Enter moves, add notes and arrows, and save. Add any Mac UCI engine, such as Stockfish, for analysis.</p></li>
-  </ul>
+
+<section class="files wrap" id="files">
+  <div>
+    <h2>Files your Mac can't open. Until now.</h2>
+    <p class="lead">Pick one and see what you get.</p>
+    <div class="icons" role="group" aria-label="Sample files"></div>
+  </div>
+  <div class="win"><div class="title"><i></i><i></i><i></i><b id="fname"></b></div><div id="fbody" aria-live="polite"></div></div>
 </section>
-<section class="get" id="get"><div class="wrap">
-  <h2>Get it running.</h2>
-  <ul>
-    <li>Download the project from GitHub and open Terminal in its folder.</li>
-    <li>Run <code>./build.sh</code>. It needs Apple's command line tools.</li>
-    <li>For Windows Media videos, also install the free FFmpeg: <code>brew install ffmpeg</code></li>
-  </ul>
-  <a class="cta" href="https://github.com/tapariapurv/chessaic-reader">Open on GitHub</a>
+
+<section class="app" id="app"><div class="wrap">
+  <h2>Everything where you expect it.</h2>
+  <p class="lead">Board on the left, notation on the right, a ribbon on top. If you have used a chess database before, you already know this app.</p>
+  <img src="app.jpg" width="2000" height="1281" loading="lazy" alt="The board window with a game, its notation and the Board ribbon">
+  <dl>
+    <div><dt>Videos convert once</dt><dd>Old Windows Media lessons are converted the first time and kept. After that they simply play.</dd></div>
+    <div><dt>Write your own notes</dt><dd>Enter moves and variations, add comments, colour squares, draw arrows, and save.</dd></div>
+    <div><dt>Bring an engine</dt><dd>Add any Mac UCI engine, such as Stockfish, and it analyses beside the board.</dd></div>
+  </dl>
 </div></section>
-<footer><div class="wrap">An independent project, not made or endorsed by ChessBase GmbH. ChessBase is a trademark of its owner. Classic pieces by Colin M. L. Burnett.</div></footer>
-<script src="pieces.js"></script>
-<script>
-const $ = s => document.querySelector(s), sq = s => s.charCodeAt(0) - 97 + (8 - s[1]) * 8;
-const at = n => `translate(${n % 8 * 100}%,${(n >> 3) * 100}%)`, url = s => `url("data:image/svg+xml,${encodeURIComponent(s)}")`;
-// Every position as a list: piece number -> square, or -1 once captured.
-const kinds = [], first = [];
-[...'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR'.replace(/8/g, ' '.repeat(8)).replace(/\//g, '')].forEach((c, i) => { if (c != ' ') { kinds.push(c); first.push(i); } });
-const states = [first];
-for (const [m] of GAME) {
-  const s = [...states.at(-1)], a = sq(m), b = sq(m.slice(2)), p = s.indexOf(a), hit = s.indexOf(b);
-  if (hit >= 0) s[hit] = -1;
-  s[p] = b;
-  if (/k/i.test(kinds[p]) && Math.abs(a - b) == 2) s[s.indexOf(b > a ? b + 1 : b - 2)] = (a + b) / 2;
-  states.push(s);
-}
-const marks = [0, 1].map(() => $('#board').appendChild(document.createElement('b')));
-const men = kinds.map(() => $('#board').appendChild(document.createElement('i')));
-let ply = 0, timer = 0;
-function show(n) {
-  ply = Math.max(0, Math.min(GAME.length, n));
-  states[ply].forEach((s, i) => { men[i].style.opacity = s < 0 ? 0 : 1; if (s >= 0) men[i].style.transform = at(s); });
-  const m = ply && GAME[ply - 1];
-  marks.forEach((e, i) => { e.hidden = !m; if (m) e.style.transform = at(sq(m[0].slice(i * 2))); });
-  $('#said').textContent = m ? `${(ply + 1) >> 1}${ply % 2 ? '.' : '...'} ${m[1]}` : 'Morphy, Paris 1858';
-  if (ply == GAME.length) play(false);
-}
-function play(on) {
-  clearInterval(timer); timer = on ? setInterval(() => show(ply + 1), 1100) : 0;
-  $('#play path').setAttribute('d', on ? 'M6 5h4v14H6zM14 5h4v14h-4z' : 'M7 5v14l11-7z');
-}
-$('#start').onclick = () => { play(false); show(0); };
-$('#back').onclick = () => { play(false); show(ply - 1); };
-$('#next').onclick = () => { play(false); show(ply + 1); };
-$('#play').onclick = () => { if (!timer && ply == GAME.length) show(0); play(!timer); };
-function style(name) {
-  men.forEach((e, i) => e.style.backgroundImage = url(ART[name][kinds[i]]));
-  document.querySelectorAll('.styles button').forEach(b => b.setAttribute('aria-pressed', b.dataset.name == name));
-}
-for (const name of ['Classic', 'Modern', 'Wood', 'Wood Modern', 'Blue']) {
-  const b = document.createElement('button'); b.dataset.name = name;
-  b.innerHTML = `<img alt="" src='${url(ART[name].n).slice(5, -2).replace(/'/g, '%27')}'>${name}`;
-  b.onclick = () => style(name); $('.styles').append(b);
-}
-style('Classic'); show(0);
-if (!matchMedia('(prefers-reduced-motion: reduce)').matches) play(true);
-</script>
+
+<section class="pieces" id="pieces">
+  <div class="wrap"><h2>Pieces you can read at a glance.</h2></div>
+  <div id="rank" aria-hidden="true"></div>
+  <div class="wrap pick"><div id="sets" role="group" aria-label="Piece style"></div><div id="themes" role="group" aria-label="Board colour"></div></div>
+</section>
+
+<section class="get wrap" id="get">
+  <div><h2>Get it running.</h2>
+  <p class="lead">Paste this into Terminal. It builds the app on your Mac and opens it. You need Apple's command line tools.</p></div>
+  <div class="term"><button id="copy">Copy</button><pre>git clone https://github.com/tapariapurv/chessaic-reader
+cd chessaic-reader
+./build.sh
+open "ChessAic Reader.app"</pre>
+  <p>For Windows Media videos, also run <code>brew install ffmpeg</code></p></div>
+</section>
+<footer class="wrap"><p>An independent project, not made or endorsed by ChessBase GmbH. ChessBase is a trademark of its owner. Classic pieces by Colin M. L. Burnett.</p><a href="https://github.com/tapariapurv/chessaic-reader">Source on GitHub</a></footer>
+<script src="pieces.js"></script><script src="chess.js"></script><script src="page.js"></script>
 </body>
 </html>

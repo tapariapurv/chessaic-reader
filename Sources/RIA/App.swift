@@ -33,7 +33,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ n: Notification) {
         Quit.conversions.filter(\.isRunning).forEach { $0.terminate() }
         // What a stopped conversion leaves has a bare UUID for a name.
-        let dir = URL.cachesDirectory.appendingPathComponent("ChessAic Reader/Video")
+        let dir = VideoModel.videos
         for f in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] where UUID(uuidString: f.deletingPathExtension().lastPathComponent) != nil { try? FileManager.default.removeItem(at: f) }
     }
     func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply { Go.boards.allObjects.allSatisfy { $0.session.mayLeave() } ? .terminateNow : .terminateCancel }
