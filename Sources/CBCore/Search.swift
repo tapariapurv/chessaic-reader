@@ -58,9 +58,9 @@ extension Game {
 }
 
 /// Runs `body` over 0..<n on all cores in blocks; results keep their order. `cancelled` is polled between blocks.
-public func parallel<T>(_ n: Int, cancelled: @escaping () -> Bool = { false }, _ body: @escaping (Int) -> T?) -> [T] {
+public func parallel<T>(_ n: Int, least: Int = 64, cancelled: @escaping () -> Bool = { false }, _ body: @escaping (Int) -> T?) -> [T] {
     guard n > 0 else { return [] }
-    let block = max(64, n / 256), blocks = (n + block - 1) / block
+    let block = max(least, n / 256), blocks = (n + block - 1) / block
     var parts = [[T]](repeating: [], count: blocks)
     parts.withUnsafeMutableBufferPointer { p in
         nonisolated(unsafe) let p = p
@@ -85,7 +85,7 @@ public func search(_ db: Database, _ q: Query, cancelled: @escaping () -> Bool =
 
 /// Moves played from `p` in the main lines of a database, and the games that reached it.
 public func reference(_ db: Database, _ p: Position, _ f: ReferenceFilter = .init(), in x: Positions? = nil, cancelled: @escaping () -> Bool = { false }) -> (moves: [BookMove], games: [Int]) {
-    let known = x?.find(p)
+    let known = x?.find(p) ?? (db as? GamesFile)?.find(p)
     let hits: [(Int, Move, Header)] = parallel(known?.count ?? db.count, cancelled: cancelled) { n in
         let i = known?[n].game ?? n, h = db.header(i)
         guard !h.isText, !h.isDeleted, f.matches(h) else { return nil }

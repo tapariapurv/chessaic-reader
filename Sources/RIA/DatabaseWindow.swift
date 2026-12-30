@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 /// A place in the folder tree.
 enum Place: Hashable { case mine, purchased, folder(URL) }
 
-private let kinds: Set<String> = ["cbh", "pgn", "ctg", "cbv", "cbz", "exe", "iso", "msi"]
+private let kinds: Set<String> = ["cbh", "pgn", "chessaic", "ctg", "cbv", "cbz", "exe", "iso", "msi"]
 private func contents(_ u: URL) -> [URL] {
     ((try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles, .skipsPackageDescendants])) ?? [])
         .filter { $0.isFolder ? $0.pathExtension.lowercased() != "html" : kinds.contains($0.pathExtension.lowercased()) }
@@ -13,7 +13,7 @@ private func contents(_ u: URL) -> [URL] {
 }
 private extension URL {
     var isFolder: Bool { (try? resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])).map { $0.isDirectory == true && $0.isPackage != true } ?? false }
-    var isDatabase: Bool { ["cbh", "pgn"].contains(pathExtension.lowercased()) }
+    var isDatabase: Bool { ["cbh", "pgn", "chessaic"].contains(pathExtension.lowercased()) }
     var label: String { isFolder ? lastPathComponent : deletingPathExtension().lastPathComponent }
 }
 @MainActor private enum Covers {
@@ -63,6 +63,7 @@ struct DatabaseWindow: View {
     @State private var preview = Session()
     @State private var online = false
     @State private var cloud = false
+    @State private var games = false
     @AppStorage("icons") private var icons = "Big Icons"
     @AppStorage("listSize") private var size = 13.0
     @AppStorage("appearance") private var appearance = ""
@@ -97,6 +98,7 @@ struct DatabaseWindow: View {
         }
         .sheet(isPresented: $online) { OnlineGamesSheet() }
         .sheet(isPresented: $cloud) { CloudSheet() }
+        .sheet(isPresented: $games) { OnlineDatabaseSheet() }
         .onAppear { fill(); if picked == nil { picked = files.first { Covers.image($0) != nil } ?? files.first } }
         .onChange(of: place) { fill(); picked = nil }
         .onChange(of: library.databases) { fill() }
@@ -113,7 +115,7 @@ struct DatabaseWindow: View {
     @ViewBuilder private var home: some View {
         Group_("Database") {
             Big(Act("Open", "folder.fill", .cbGold) { choose(install: false) })
-            Big(Act("New Database", "plus.square.fill", .cbGreen) { library.newDatabase() }); Big(Act("Online Games", "globe") { online = true }); Big(Act("Share Between Computers", "arrow.triangle.2.circlepath.icloud.fill") { cloud = true })
+            Big(Act("New Database", "plus.square.fill", .cbGreen) { library.newDatabase() }); Big(Act("Online Database", "globe.europe.africa.fill", .cbGreen) { games = true }); Big(Act("Online Games", "globe") { online = true }); Big(Act("Share Between Computers", "arrow.triangle.2.circlepath.icloud.fill") { cloud = true })
             Big(Act("Purchased Data", "bag.fill") { library.refresh(); place = .purchased; library.addFromWhisky() })
             Big(Act("Show Contents of DVD", "opticaldisc.fill", .cbGrey) { place = .folder(URL(fileURLWithPath: "/Volumes")) })
             Big(Act("Go Up One Level", "arrow.up.square.fill", .cbGreen, on: path != nil && path!.path != "/") { up() })

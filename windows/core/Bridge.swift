@@ -52,6 +52,7 @@ final class Open {
     var views: [String: [Int]] = [:], keys: [String: [String: [Int]]] = [:], index: Positions?, styles: [String: Style]?
     init(_ d: Database) { db = d; headers = (0..<d.count).map(d.header) }
 }
+nonisolated(unsafe) var onlineWriter: GamesWriter?
 nonisolated(unsafe) var dbs: [String: Open] = [:]
 func open(_ j: J, _ k: String = "db") throws -> Open {
     let p = j.s(k)
@@ -374,6 +375,14 @@ nonisolated(unsafe) let ops: [String: (J) throws -> Any] = [
         return n
     },
     "pgnOf": { j in let o = try open(j); return j.ints("ids").compactMap { (try? o.db.game($0)).map(PGN.write) }.joined(separator: "\n") },
+    // The Online Database: `file` holds games to add; without one the issue is complete
+    "onlineAdd": { j in
+        if onlineWriter?.url.path != j.s("to") { onlineWriter = nil; onlineWriter = try GamesWriter(URL(fileURLWithPath: j.s("to"))) }
+        if j.s("file").isEmpty { try onlineWriter!.finish(issue: j.i("issue")); return 0 }
+        return try onlineWriter!.add(URL(fileURLWithPath: j.s("file")), issue: j.i("issue"))
+    },
+    "onlineEnd": { _ in onlineWriter = nil; return true },
+    "online": { j in let f = try GamesFile(URL(fileURLWithPath: j.s("path"))); var h = Header(); h.date = f.newest; return ["count": f.count, "issues": f.issues, "newest": h.dateText] },
     "addPGN": { j in let l = PGN.parse(j.s("pgn")); if l.isEmpty { throw CBError("No game was found in this text.") }; try pgnDB(j).add(l); dbs[j.s("db")] = nil; return l.count },
 
     // Games
@@ -433,7 +442,7 @@ nonisolated(unsafe) let ops: [String: (J) throws -> Any] = [
         let o = try open(j), p = try pos(j)
         guard let r = openingReport(o.db, p, filter(j), in: positions(o), cancelled: cancelled) else { throw stopped ? Cancelled() : CBError("No game of this database reaches the position.") as Error }
         func plans(_ l: [OpeningReport.Plan]) -> [J] { l.map { ["text": $0.text, "games": $0.games, "score": $0.score, "game": $0.example.game, "node": $0.example.node] } }
-        return ["name": r.name, "all": json(r.all), "moves": r.moves.map { json($0, p) }, "games": r.games.count, "ids": Array(r.games.prefix(2000)), "lines": r.lines.map { ["text": san($0.moves, from: p), "tally": json($0.tally), "moves": $0.moves.map(\.uci)] as J },
+        return ["name": r.name, "all": json(r.all), "moves": r.moves.map { json($0, p) }, "games": r.games.count, "of": r.sampledFrom ?? 0, "ids": Array(r.games.prefix(2000)), "lines": r.lines.map { ["text": san($0.moves, from: p), "tally": json($0.tally), "moves": $0.moves.map(\.uci)] as J },
                 "white": plans(r.white), "black": plans(r.black), "models": r.models.map { ["game": $0.id, "node": $0.node, "header": json($0.header)] as J }, "years": r.years.map(json) as [J], "ratings": r.ratings.map(json) as [J], "players": r.players.map(json) as [J],
                 "themes": r.themes.map(json) as [J], "endgames": r.endgames.map(json) as [J], "length": r.length, "shortDraws": r.shortDraws, "first": r.first.map(json) as Any? ?? NSNull()] as J
     },

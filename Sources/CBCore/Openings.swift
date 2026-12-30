@@ -74,6 +74,8 @@ public struct OpeningReport: Sendable {
     public let lines: [Line], white: [Plan], black: [Plan], models: [Model], years: [Tally], ratings: [Tally], players: [Tally], themes: [Tally], endgames: [Tally]
     /// Mean length in moves, share of draws before move 25, and the first game that is dated.
     public let length: Int, shortDraws: Double, first: Header?
+    /// How many games the database has with this position, when the report studies only an even sample of them.
+    public var sampledFrom: Int? = nil
 }
 
 private func add(_ t: inout Tally, _ r: String) {
@@ -117,7 +119,9 @@ func plans(_ all: [(route: String, game: Int, node: Int, points: Double?)], game
 
 public func openingReport(_ db: Database, _ p: Position, _ f: ReferenceFilter = .init(), in x: Positions? = nil, cancelled: @escaping () -> Bool = { false }) -> OpeningReport? {
     struct Hit { var i: Int, node: Int, h: Header, line: [Move], routes: [(text: String, black: Bool, node: Int)], keys: GameKeys, plies: Int }
-    let known = x?.find(p).map(\.game)
+    // ponytail: every game is replayed, so very common positions use every n-th game; store themes in the index if exact counts matter
+    let found = (x?.find(p) ?? (db as? GamesFile)?.find(p))?.map(\.game), step = max(1, (found?.count ?? 0) / 3000)
+    let known = found.map { f in stride(from: 0, to: f.count, by: step).map { f[$0] } }
     let hits: [Hit] = parallel(known?.count ?? db.count, cancelled: cancelled) { n in
         let i = known?[n] ?? n, h = db.header(i)
         guard !h.isText, !h.isDeleted, f.matches(h), let g = try? db.game(i), let n = g.reaches(p) else { return nil }
@@ -163,12 +167,14 @@ public func openingReport(_ db: Database, _ p: Position, _ f: ReferenceFilter = 
     var name = Openings.name(p)?.name ?? "", at = hits[0]
     if name.isEmpty, let g = try? db.game(at.i) { var n = 0; g.walk { x, _, _, q in if let e = Openings.name(q) { name = e.name }; n = x; return n != at.node }; at = hits[0] }
     if name.isEmpty { name = openingName(hits[0].h.eco) }
-    return OpeningReport(position: p, name: name, all: all, moves: tally(hits.map { ($0.i, $0.line.first ?? .null, $0.h) }, p), games: hits.map(\.i),
+    var report = OpeningReport(position: p, name: name, all: all, moves: tally(hits.map { ($0.i, $0.line.first ?? .null, $0.h) }, p), games: hits.map(\.i),
         lines: Array(lines.prefix(10)), white: plan(false), black: plan(true), models: models.map { .init(id: $0.i, node: $0.node, header: $0.h) },
         years: years.sorted { $0.key < $1.key }.map(\.value), ratings: bands.sorted { $0.key < $1.key }.map(\.value),
         players: Array(players.values.sorted { ($0.games, $1.id) > ($1.games, $0.id) }.prefix(12)),
         themes: themes.values.sorted { $0.games > $1.games }, endgames: ends.values.sorted { $0.games > $1.games },
         length: length / hits.count / 2, shortDraws: Double(short) / Double(hits.count), first: hits.filter { $0.h.year > 0 }.min { ($0.h.date, $0.i) < ($1.h.date, $1.i) }?.h)
+    if step > 1 { report.sampledFrom = found?.count }
+    return report
 }
 
 // MARK: Novelty

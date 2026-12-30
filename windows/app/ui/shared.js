@@ -125,6 +125,28 @@ async function cloudDialog() {
   draw(await A.cloud()); const off = follow('cloud', async () => { if (!wait && !form) draw(await A.cloud()) })
   await dialog('My Games on All Your Computers', el, [['Done', null, true]]); off()
 }
+async function onlineDialog() {
+  const el = h('div', { style: 'width:540px' }); let p = 0, busy = false, said = ''
+  const run = f => attempt(async () => {
+    busy = true; p = 0; said = ''; draw()
+    try { const n = await f(); said = n ? `${num(n)} games were added.` : n === 0 ? 'You already have the newest games.' : 'Stopped. The games that had arrived are kept.' } catch (e) { said = e.message } finally { busy = false; draw() }
+  })
+  const link = (t, u) => h('a', { href: '#', onclick: e => { e.preventDefault(); A.link(u) } }, t)
+  const draw = async () => {
+    const s = await A.online(), get = (t, weeks, note) => h('div.item', h('div', h('b', t), h('div.dim.small', note)), btn('Download', () => run(() => A.onlineGet(weeks)), weeks === 52))
+    el.replaceChildren(...[
+      h('p.dim', 'Tournament games from all over the world, as your own database. The Reference tab, the opening reports and the search use it at once, also without the internet.'),
+      s.count > 0 && h('div.item', h('div', h('b', `${num(s.count)} games`), h('div.dim.small', `${size(s.size)}, newest game ${s.newest}`)), !busy && btn('Get New Games', () => run(() => A.onlineGet()), true)),
+      busy ? h('div.item', h('div', h('b', 'Adding games…'), h('div.dim.small', 'You can go on working, or stop at any time and continue later.'), h('progress', { id: 'dl-on', value: p, max: 1, style: 'width:100%' })), btn('Stop', () => A.stop('online')))
+        : h('div', ...[['The last 6 months', 26, 'About 250,000 games, 170 MB'], ['The last year', 52, 'About 500,000 games, 350 MB'], ['The last 2 years', 104, 'About a million games, 700 MB']].map(x => get(...x)),
+          h('div.item', h('div', h('b', 'A file you downloaded'), h('div.dim.small', 'PGN, ZIP or 7z, for example from Lumbra’s Gigabase')), h('div', { style: 'display:flex;gap:8px;flex:none' }, btn('Open the Website', () => A.link('https://lumbrasgigabase.com/en/download-area-en/')), btn('Add…', async () => { const f = await A.chooseFile('games'); if (f) run(() => A.onlineAdd(f)) })))),
+      said && h('p', said),
+      s.count > 0 && h('div', { style: 'margin-top:12px' }, box('Add the new games of each week by itself', s.auto, v => A.onlineAuto(v))),
+      h('p.dim.small', { style: 'margin-top:14px' }, 'The games come from The Week in Chess by Mark Crowther, free for everyone. ', link('Support his work', 'https://theweekinchess.com/'), '. ', link('Show me how, step by step', GUIDE + 'online-database.html'))].filter(Boolean))
+  }
+  await draw(); const off = follow('download', d => { if (d.key === 'online' && d.p != null) { p = d.p; const b = document.getElementById('dl-on'); if (b) b.value = p } })
+  await dialog('Online Database', el, [['Done', null, true]]); off()
+}
 async function lendDialog() {
   const el = h('div', { style: 'width:520px' }), draw = async on => { const l = await A.lend(on); el.replaceChildren(h('p', 'Your other computers can use the engine on this one. Only someone with the code can connect, and only to play chess moves through it.'), h('div.bar', btn(l.on ? 'Stop Lending' : 'Start Lending', () => attempt(() => draw(!l.on)), !l.on)), ...l.on ? l.codes.length ? l.codes.map(c => h('div.item', h('div', h('b', c.tailscale ? 'From anywhere, with Tailscale' : 'From your home network'), h('span.dim', c.code)), btn('Copy Code', () => { A.copy(c.code); toast('Copied. Paste it on the other computer.') }))) : [h('p.dim', 'This computer is not connected to a network.')] : [], l.on && !l.codes.some(c => c.tailscale) && h('p.dim.small', 'To reach this computer from another place, install Tailscale, which is free, on both computers.'), h('p.small', h('a', { href: '#', onclick: e => { e.preventDefault(); A.link(GUIDE + 'cloud-engines.html') } }, 'Show me how, step by step'))) }
   await draw(); await dialog('Lend This Engine', el, [['Done', null, true]])

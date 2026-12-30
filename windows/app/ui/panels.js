@@ -60,7 +60,7 @@ const PANELS = {
   Reference(X, el) {
     const b = h('div', { style: 'overflow:auto;max-height:46%;padding:8px 14px;flex:none' }), bar = h('div.bar.pad'), foot = h('div.col.grow', { style: 'border-top:1px solid var(--line)' }); el.append(bar, b, foot); let stamp = 0, T, db, f = {}, made = ''
     const draw = async () => {
-      const my = ++stamp, fen = X.fen(); if (!db) { const l = (await A.databases()).filter(d => /cbh|pgn|si/.test(d.kind)); db = pref('reference') && l.some(d => d.path === pref('reference')) ? pref('reference') : X.st.db || l[0]?.path; if (!db) return b.replaceChildren(empty('db', 'No database yet', 'Open or install a database to compare with.')); if (!l.some(d => d.path === db)) l.unshift({ path: db, name: db.split(/[\\/]/).pop() })
+      const my = ++stamp, fen = X.fen(); if (!db) { const l = (await A.databases()).filter(d => /cbh|pgn|chessaic/.test(d.kind)); db = pref('reference') && l.some(d => d.path === pref('reference')) ? pref('reference') : X.st.db || l[0]?.path; if (!db) return b.replaceChildren(empty('db', 'No database yet', 'Open or install a database to compare with.')); if (!l.some(d => d.path === db)) l.unshift({ path: db, name: db.split(/[\\/]/).pop() })
         bar.append(select(l.map(d => [d.path, d.name]), db, v => { db = v; setPref('reference', v); draw() }), btn('Filter…', filter), btn('Opening Report', () => X.openReport('opening', { db }))) }
       await wait(150); if (my !== stamp) return; if (made !== db) { b.replaceChildren(h('p.dim', 'Reading the positions of this database. This is done once.')); await core('open', { db }) }
       const r = await core('reference', { db, fen, ...f }).catch(e => { if (e.message !== 'cancelled') b.replaceChildren(h('p', e.message)) }); if (my !== stamp || !r) return

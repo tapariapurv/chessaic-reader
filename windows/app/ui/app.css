@@ -44,3 +44,5 @@ video{width:100%;height:100%;background:#000;display:block}.item{display:flex;ga
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important}}
 [hidden]{display:none!important}
 .empty .btn.go{color:#fff}
+
+dialog a, .dialog a { color: var(--accent); }

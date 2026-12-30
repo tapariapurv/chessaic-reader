@@ -321,6 +321,7 @@ public func openDatabase(_ url: URL) throws -> Database {
     switch url.pathExtension.lowercased() {
     case "cbh": return try CBHDatabase(url)
     case "pgn": return try PGNDatabase(url)
+    case "chessaic": return try GamesFile(url)
     default: throw CBError("“\(url.lastPathComponent)” is not a database this app can read.")
     }
 }

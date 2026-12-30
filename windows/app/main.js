@@ -87,7 +87,7 @@ nativeTheme.on('updated', () => BrowserWindow.getAllWindows().forEach(w => { try
 
 // MARK: Library
 
-const DB = ['cbh', 'pgn', 'ctg']
+const DB = ['cbh', 'pgn', 'ctg', 'chessaic']
 async function walk(dir, f, depth = 6) {
   let l = []; try { l = await fsp.readdir(dir, { withFileTypes: true }) } catch { return }
   for (const e of l) { const p = path.join(dir, e.name); if (e.isDirectory()) { if (depth && e.name !== 'Original videos' && !e.name.startsWith('Installing-')) await walk(p, f, depth - 1) } else f(p) }
@@ -243,9 +243,36 @@ function cloudSoon(ms = 4000) { clearTimeout(cloudTimer); if (settings.cloud) cl
 const cloudState = () => ({ places: cloud.places(), now: settings.cloud ? { kind: settings.cloud.kind, name: settings.cloud.name } : null, device: device(), ...cloudSaid })
 
 const HOSTS = ['explorer.lichess.org', 'lichess.org', 'api.chess.com', 'www.chessdb.cn']
-const filters = { any: [{ name: 'Chess files', extensions: ['cbh', 'pgn', 'ctg', 'cbv', 'cbz', 'exe'] }], pgn: [{ name: 'PGN', extensions: ['pgn'] }], exe: [{ name: 'Chess engines', extensions: ['exe'] }], ctg: [{ name: 'Opening books', extensions: ['ctg'] }] }
+// MARK: The Online Database
+
+const online = require('./online'), onlineFile = () => library('Online Database.chessaic')
+const FULL = 8e8   // ponytail: the core is 32-bit and reads the file whole; split the file by years if readers need more
+const onlineState = async () => ({ file: onlineFile(), size: exists(onlineFile()) ? fs.statSync(onlineFile()).size : 0, auto: settings.onlineAuto !== false, at: settings.onlineAt || 0,
+  ...(exists(onlineFile()) ? await heavy.call({ op: 'online', path: onlineFile() }) : { count: 0, issues: [], newest: 0 }) })
+/// Runs `f(add, dir, signal, progress)`; what was added stays, also when it is stopped half way.
+const feed = (w, f) => busy(w, 'online', async (signal, progress) => {
+  const dir = await fsp.mkdtemp(path.join(app.getPath('temp'), 'chessaic-')), to = onlineFile(); let n = 0; fs.mkdirSync(library(), { recursive: true })
+  for (const c of [live, heavy]) await c.call({ op: 'close', db: to })
+  try {
+    await f(async (file, issue) => {
+      signal.throwIfAborted(); if (exists(to) && fs.statSync(to).size > FULL) fail('The Online Database is full. What has been added stays.')
+      n += await heavy.call({ op: 'onlineAdd', file, to, issue })
+    }, dir, signal, progress)
+  } finally { await heavy.call({ op: 'onlineEnd' }).catch(() => {}); await fsp.rm(dir, { recursive: true, force: true }); if (n) { tell('changed', to); tell('library') } }
+  return n
+})
+/// The issues of the last `weeks`, or, without a number, only those that came out since the last time.
+const onlineGet = (w, weeks) => feed(w, async (add, dir, signal, progress) => {
+  const get = (u, o) => net.fetch(u, o), last = await online.newest(get, signal), have = new Set((await onlineState()).issues), from = weeks ? last - weeks + 1 : Math.max(...have, last - 26) + 1
+  await online.issues(Array.from({ length: Math.max(0, last - Math.max(from, 920) + 1) }, (_, i) => last - i).filter(n => !have.has(n)), dir, get, add, signal, progress); set('onlineAt', Date.now())
+})
+const onlineAdd = (w, file) => feed(w, async (add, dir, signal, progress) => { const all = fs.statSync(file).size; let got = 0; await online.read(file, dir, p => add(p, 0), signal, k => progress((got += k) / all)) })
+function onlineSoon() { if (settings.onlineAuto !== false && exists(onlineFile()) && Date.now() - (settings.onlineAt || 0) > 864e5) onlineGet().catch(() => {}) }
+
+const filters = { any: [{ name: 'Chess files', extensions: ['cbh', 'pgn', 'chessaic', 'ctg', 'cbv', 'cbz', 'exe'] }], pgn: [{ name: 'PGN', extensions: ['pgn'] }], games: [{ name: 'Games', extensions: ['pgn', 'zip', '7z'] }], exe: [{ name: 'Chess engines', extensions: ['exe'] }], ctg: [{ name: 'Opening books', extensions: ['ctg'] }] }
 const calls = {
   core, settings: () => settings, set: (w, k, v) => set(k, v), openWindow: (w, k, a) => { openWindow(k, a) }, cancel: (w, op) => { live.cancel(op + w.id); heavy.cancel(op + w.id) },
+  online: onlineState, onlineGet, onlineAdd, onlineAuto: (w, on) => set('onlineAuto', on),
   cloud: cloudState, cloudNow: async () => { await shareGames(); return cloudState() },
   cloudUse: async c => {
     if (c?.kind === 'server') { const { password, ...r } = c; await cloud.server(c).list(); if (!safeStorage.isEncryptionAvailable()) fail('This computer cannot keep a password safely.'); c = { ...r, name: new URL(/^https?:/i.test(c.url) ? c.url : 'https://' + c.url).hostname, secret: safeStorage.encryptString(password).toString('base64') } }
@@ -295,7 +322,7 @@ app.on('second-instance', (e, argv) => openArgs(argv))
 app.on('window-all-closed', () => app.quit())
 app.on('will-quit', engines.closeAll)
 app.whenReady().then(() => {
-  cloudSoon(3000); if (settings.lend?.on) try { lend().catch(() => {}) } catch {}
+  cloudSoon(3000); setTimeout(onlineSoon, 15000); if (settings.lend?.on) try { lend().catch(() => {}) } catch {}
   protocol.handle('media', serve); nativeTheme.themeSource = settings.appearance || 'system'; Menu.setApplicationMenu(null)
   fs.mkdirSync(library(), { recursive: true }); for (const n of fs.readdirSync(library())) if (n.startsWith('Installing-')) fs.rmSync(library(n), { recursive: true, force: true })
   openTables(); openArgs(app.isPackaged ? process.argv : process.argv.slice(1))

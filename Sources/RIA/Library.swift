@@ -39,7 +39,7 @@ import SwiftUI
         var found = Self.scan(Self.installed)
         found += links.map { URL(fileURLWithPath: $0) }.filter { FileManager.default.fileExists(atPath: $0.path) }
         let own = [Self.myGames, Self.clip].map(\.standardizedFileURL)
-        databases = found.filter { ["cbh", "pgn"].contains($0.pathExtension.lowercased()) && !own.contains($0.standardizedFileURL) }
+        databases = found.filter { ["cbh", "pgn", "chessaic"].contains($0.pathExtension.lowercased()) && !own.contains($0.standardizedFileURL) }
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
         books = found.filter { $0.pathExtension.lowercased() == "ctg" }
     }
@@ -48,10 +48,12 @@ import SwiftUI
     nonisolated static func scan(_ dir: URL) -> [URL] {
         guard let e = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil, options: [.skipsPackageDescendants]) else { return [] }
         return e.compactMap { $0 as? URL }.filter {
-            ["cbh", "pgn", "ctg"].contains($0.pathExtension.lowercased()) && !$0.path.contains("/Original videos/")
+            ["cbh", "pgn", "chessaic", "ctg"].contains($0.pathExtension.lowercased()) && !$0.path.contains("/Original videos/")
         }
     }
 
+    /// The file has grown: the next look at it reads it afresh.
+    func forget(_ url: URL) { opened[url]?.reload(); opened[url] = nil }
     func model(_ url: URL) -> DatabaseModel? {
         if let m = opened[url] { return m }
         do { let m = DatabaseModel(try openDatabase(url)); opened[url] = m; return m }
@@ -84,7 +86,7 @@ import SwiftUI
         let stem = url.deletingPathExtension().lastPathComponent
         let all = (try? FileManager.default.contentsOfDirectory(at: url.deletingLastPathComponent(), includingPropertiesForKeys: nil)) ?? []
         let ext = url.pathExtension.lowercased()
-        if ext == "pgn" { return [url] }
+        if ext == "pgn" || ext == "chessaic" { return [url] }
         return all.filter { f in
             guard f.deletingPathExtension().lastPathComponent == stem, f.pathExtension.lowercased() != "pgn" else { return false }
             return (ext == "ctg") == ["ctg", "cto", "ctb"].contains(f.pathExtension.lowercased())
@@ -165,7 +167,7 @@ struct Installer {
             return try staged(url) { dir in _ = try x.extract(to: dir) { step($0, $1) } }
         case "msi": foreign.append(url); return 0
         case "cbv", "cbz": return try staged(url) { dir in _ = try CBVArchive.extract(url, to: dir, password: password) { _ = step($0, "") } }
-        case "cbh", "pgn", "ctg": return try copy(url)
+        case "cbh", "pgn", "chessaic", "ctg": return try copy(url)
         case "cbf", "cbone", "cbcloud": throw CBError("The “.\(url.pathExtension)” format is not supported yet.")
         default: throw CBError("“\(url.lastPathComponent)” is not a ChessBase file.")
         }
@@ -196,7 +198,7 @@ struct Installer {
 
     private func copy(_ db: URL) throws -> Int {
         let files = Library.family(db)
-        if db.pathExtension.lowercased() == "pgn" {
+        if ["pgn", "chessaic"].contains(db.pathExtension.lowercased()) {
             var to = Library.installed.appendingPathComponent(db.lastPathComponent)
             if fm.fileExists(atPath: to.path) { to = target(db.deletingPathExtension().lastPathComponent).appendingPathExtension("pgn") }
             try fm.copyItem(at: db, to: to)

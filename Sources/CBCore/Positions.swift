@@ -6,7 +6,11 @@ public final class Positions: Sendable {
     private let keys: [UInt32]
     private let moves: [UInt16]     // the move played there; 0 at the end of a game
 
+    private let big: GamesFile?     // a file that brings its own index
+
     public init?(_ db: Database, cancelled: @escaping () -> Bool = { false }, progress: @escaping (Double) -> Void = { _ in }) {
+        big = db as? GamesFile
+        if big != nil { first = [0]; keys = []; moves = []; return }
         let total = Double(db.count)
         let l: [([UInt32], [UInt16])] = parallel(db.count, cancelled: cancelled) { i in
             if i % 256 == 0 { progress(Double(i) / total) }
@@ -22,6 +26,7 @@ public final class Positions: Sendable {
     }
     /// The index as it was kept on disk, unless the database has changed since (`stamp` says which state of it).
     public init?(file: URL, stamp: [Int]) {
+        big = nil
         guard let d = try? Data(contentsOf: file), d.count >= 32 else { return nil }
         let h: [Int64] = Self.array(d, 0, 4), n = Int(h[2]), k = Int(h[3])
         guard h[0] == Int64(stamp[0]), h[1] == Int64(stamp[1]), n > 0, k >= 0, d.count == 32 + n * 8 + k * 6 else { return nil }
@@ -39,7 +44,7 @@ public final class Positions: Sendable {
     }
     /// The index of a database file: from the folder if it is there and up to date, else built and kept there.
     public static func of(_ db: Database, path: String, folder: URL?, cancelled: @escaping () -> Bool = { false }, progress: @escaping (Double) -> Void = { _ in }) -> Positions? {
-        guard let folder, let a = try? FileManager.default.attributesOfItem(atPath: path), let size = a[.size] as? NSNumber, let date = a[.modificationDate] as? Date else { return Positions(db, cancelled: cancelled, progress: progress) }
+        guard !(db is GamesFile), let folder, let a = try? FileManager.default.attributesOfItem(atPath: path), let size = a[.size] as? NSNumber, let date = a[.modificationDate] as? Date else { return Positions(db, cancelled: cancelled, progress: progress) }
         let stamp = [size.intValue, Int(truncatingIfNeeded: Int64(date.timeIntervalSince1970))]
         var h: UInt64 = 0xCBF29CE484222325; for b in path.utf8 { h = (h ^ UInt64(b)) &* 0x100000001B3 }
         let file = folder.appendingPathComponent(String(h, radix: 16) + ".positions")
@@ -48,14 +53,15 @@ public final class Positions: Sendable {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true); try? x.write(to: file, stamp: stamp)
         return x
     }
-    private static func pack(_ m: Move) -> UInt16 { UInt16(m.from) | UInt16(m.to) << 6 | UInt16(m.promo) << 12 }
-    private static func key(_ p: Position) -> UInt32 {
+    static func pack(_ m: Move) -> UInt16 { UInt16(m.from) | UInt16(m.to) << 6 | UInt16(m.promo) << 12 }
+    static func key(_ p: Position) -> UInt32 {
         let w = unsafeBitCast(p.board, to: SIMD8<UInt64>.self); var h: UInt64 = p.black ? 0x9E3779B97F4A7C15 : 0x2545F4914F6CDD1D
         for i in 0..<8 { h = (h ^ w[i]) &* 0xFF51AFD7ED558CCD; h ^= h >> 32 }
         return UInt32(truncatingIfNeeded: h)
     }
     /// The games that reach a position, each once, with the ply and the move played there (null at the end of a game).
     public func find(_ p: Position) -> [(game: Int, ply: Int, move: Move)] {
+        if let big { return big.find(p) }
         let k = Self.key(p); var at: [Int] = []
         keys.withUnsafeBufferPointer { b in for i in 0..<b.count where b[i] == k { at.append(i) } }
         // A move that is not legal here gives away the rare other position with the same short key.

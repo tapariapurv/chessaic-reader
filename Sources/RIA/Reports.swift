@@ -100,7 +100,7 @@ struct OpeningReportView: View {
     }
     private func report(_ r: OpeningReport) -> some View {
         VStack(spacing: 0) {
-            ReportHeader(title: r.name.isEmpty ? "Opening Report" : r.name, detail: "\(r.all.games.formatted()) games in “\(model.title)”" + (filter.isEmpty ? "" : ", filtered")) {
+            ReportHeader(title: r.name.isEmpty ? "Opening Report" : r.name, detail: "\(r.all.games.formatted())\(r.sampledFrom.map { " studied of \($0.formatted())" } ?? "") games in “\(model.title)”" + (filter.isEmpty ? "" : ", filtered")) {
                 Button("Show on Board", systemImage: "checkerboard.rectangle") { var g = Game(); g.start = position; Go.board(line([], g)) }
                 Button("All Lines as One Game", systemImage: "arrow.triangle.merge") { var g = Game(); g.start = position; for l in r.lines { var n = 0; for m in l.moves { n = g.play(m, at: n) } }; g.header.white = r.name; g.header.event = "Opening report"; Go.board(g) }
             }

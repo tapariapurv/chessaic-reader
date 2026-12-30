@@ -19,6 +19,7 @@ import UniformTypeIdentifiers
 final class Delegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
         Cloud.shared.start()
+        Task { try? await Task.sleep(for: .seconds(15)); await OnlineDatabase.shared.daily() }
         if UserDefaults.standard.bool(forKey: "lend") { RemoteEngines.shared.lend(true) }
         UserDefaults.standard.register(defaults: ["figurines": true, "coordinates": true, "showLast": true, "textSize": 14.0, "multipv": 1, "folders": true])
         NSApp.setActivationPolicy(.regular)
@@ -72,7 +73,7 @@ struct BoardRequest: Codable, Hashable { var db: URL?, index: Int?, video: URL?,
 
 /// Databases open where they are; everything that must be unpacked is installed.
 @MainActor func openFiles(_ urls: [URL]) {
-    let direct = urls.filter { ["cbh", "pgn", "ctg"].contains($0.pathExtension.lowercased()) }, rest = urls.filter { !direct.contains($0) }
+    let direct = urls.filter { ["cbh", "pgn", "chessaic", "ctg"].contains($0.pathExtension.lowercased()) }, rest = urls.filter { !direct.contains($0) }
     direct.forEach(Library.shared.link)
     if let u = direct.first(where: { $0.pathExtension.lowercased() != "ctg" }) { Go.list(u) }
     if !rest.isEmpty { Go.database(); Library.shared.install(rest) }

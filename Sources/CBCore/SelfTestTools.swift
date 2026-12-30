@@ -175,6 +175,29 @@ public func selfTestTools() throws -> [String] {
     ok(lb.eval(lp)?.cp == 7 && lt.moves.first?.cp == 7 && lb.sheet(lp).visits == 2, "live book on disk")
     try? FileManager.default.removeItem(at: lf)
     // Endgame tables, when a folder with the 3 and 4 piece ones is given
+    // Online Database: the same games and the same reference as the PGN it was made from; nothing twice; a cut-off end is dropped.
+    do {
+        let own = ProcessInfo.processInfo.environment["RIA_PGN"], dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(at: dir) }
+        let src = own.map { URL(fileURLWithPath: $0) } ?? dir.appendingPathComponent("a.pgn"), to = dir.appendingPathComponent("a.chessaic")
+        if own == nil {
+            func t(_ w: String, _ m: String) -> String { "[Event \"Öpen\"]\n[Date \"2026.12.26\"]\n[White \"\(w)\"]\n[Black \"Yuffa,D\"]\n[Result \"1-0\"]\n[WhiteElo \"2804\"]\n[ECO \"B51\"]\n[WhiteFideId \"1503014\"]\n\n\(m) 1-0\n\n" }
+            try Data((t("Carlsen,M", "1. e4 c5 2. Nf3 d6 3. Bb5+ Bd7 4. O-O") + t("Carlsen,M", "1. e4 c5 2. Nf3 d6 3. Bb5+ Bd7 4. O-O") + t("Giri,A", "1. Nf3 c5 2. e4 e6 3. d4")).utf8).write(to: src)
+        }
+        let t0 = Date(), w = try GamesWriter(to), n = try w.add(src, issue: 7), t1 = Date(); try w.finish(issue: 7)
+        let f = try GamesFile(to), pgn = try PGNDatabase(src)
+        ok(f.count == n && n > 0 && (own != nil || n == 2) && f.issues == [7], "games file \(n) of \(pgn.count)")
+        if own != nil { print("games file", n, "of", pgn.count, String(format: "%.2fs", t1.timeIntervalSince(t0)), f.size) }
+        ok(try GamesWriter(to).add(src) == 0, "games file twice")
+        var p = Position.start; for m in ["e4", "c5", "Nf3"] { if let x = p.legalMoves().first(where: { p.san($0) == m }) { p.apply(x) } }
+        let a = reference(f, p), b = (0..<f.count).filter { (try? f.game($0))?.reaches(p) != nil }
+        ok(a.games.sorted() == b && !b.isEmpty && a.moves.reduce(0) { $0 + $1.games } == b.count, "games file reference \(a.games.count) \(b.count)")
+        let g = try f.game(0); ok(g.header.white == pgn.header(0).white && g.header.extra.contains { $0.0 == "WhiteFideId" }, "games file header")
+        ok(PGN.write(g).split(separator: "\n\n").last == (try? pgn.game(0)).map { var x = $0; x.nodes = x.nodes.map { var n = $0; n.notes = []; return n }; return PGN.write(x) }?.split(separator: "\n\n").last, "games file moves")
+        let whole = try Data(contentsOf: to); try (whole + whole.prefix(whole.count / 2)).write(to: to)
+        ok(try GamesFile(to).count == n, "games file cut off"); _ = try GamesWriter(to)
+        ok(try Data(contentsOf: to).count == whole.count, "games file mended")
+    } catch { ok(false, "games file: \(error)") }
     if let d = ProcessInfo.processInfo.environment["RIA_SYZYGY"] {
         ok(Tablebase.open(d) >= 4, "tables open")
         for (fen, r) in [("8/8/8/4k3/8/8/4P3/4K3 w - - 0 1", 0), ("8/8/8/8/4k3/8/4P3/4K3 b - - 0 1", 0), ("4k3/8/4K3/4P3/8/8/8/8 w - - 0 1", 1), ("4k3/8/4K3/4P3/8/8/8/8 b - - 0 1", -1), ("8/8/8/8/8/2k5/1q6/K7 w - - 0 1", -9), ("8/8/8/2k5/3Pp3/8/8/4K3 b - d3 0 1", 0)] {
