@@ -1,7 +1,8 @@
 // What the tabs beside the board show. PANELS[name](X, box) → {update('node'|'game'), close?}
 /** The moves of a book or a database as a table; a click plays one. */
-const moveTable = (l, play, first) => h('table.g', h('tr', ['Move', first || 'Games', 'White · Draw · Black', 'Score', 'Elo'].map((t, i) => h(i === 1 || i > 2 ? 'th.n' : 'th', t))), l.map(m => h('tr.a', { tabIndex: 0, onclick: () => attempt(() => play(m)), onkeydown: e => e.key === 'Enter' && attempt(() => play(m)) },
-  h('td', h('b', { style: m.avoid ? `color:${HUE.r}` : m.main ? `color:${HUE.g}` : '' }, fig(m.s)), m.sym ? h('span.sy', SYM[m.sym] || '') : null), h('td.n', num(m.games)), h('td', { style: 'min-width:120px' }, m.games ? scoreBar({ white: m.white, draws: m.draws, black: m.black }) : null), h('td.n', m.games ? pct(m.score > 1 ? m.score : m.score * 100) : ''), h('td.n', m.elo || ''))))
+const known = m => m.mate != null || m.cp != null
+const moveTable = (l, play, first, ev = l.some(known)) => h('table.g', h('tr', ['Move', first || 'Games', 'White · Draw · Black', 'Score', 'Elo', ev && 'Eval'].filter(Boolean).map((t, i) => h(i === 1 || i > 2 ? 'th.n' : 'th', t))), l.map(m => h('tr.a', { tabIndex: 0, onclick: () => attempt(() => play(m)), onkeydown: e => e.key === 'Enter' && attempt(() => play(m)) },
+  h('td', h('b', { style: m.avoid ? `color:${HUE.r}` : m.main ? `color:${HUE.g}` : '' }, fig(m.s)), m.sym ? h('span.sy', SYM[m.sym] || '') : null), h('td.n', num(m.games)), h('td', { style: 'min-width:120px' }, m.games ? scoreBar({ white: m.white, draws: m.draws, black: m.black }) : null), h('td.n', m.games ? pct(m.score > 1 ? m.score : m.score * 100) : ''), h('td.n', m.elo || ''), ev ? h('td.n', known(m) ? evalText(m) : '') : null)))
 const facts = l => h('div.tiles', l.map(([t, v]) => h('div.tile', h('b', v), t)))
 /** A line through values from 0 to 1. */
 const graph = (v, at, pick) => { const W = 600, H = 120, x = i => i / Math.max(1, v.length - 1) * W, d = v.map((y, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${(H - y * H).toFixed(1)}`).join(''); return h('div', { style: 'border-radius:8px;overflow:hidden;background:#3a3f47;height:120px;cursor:pointer', onclick: e => { const r = e.currentTarget.getBoundingClientRect(); pick(Math.round((e.clientX - r.left) / r.width * (v.length - 1))) }, html: `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:100%"><path d="${d}L${W} ${H}L0 ${H}Z" fill="#f4f4f2"/><path d="M0 ${H / 2}H${W}" stroke="#8888" /><path d="M${x(at)} 0V${H}" stroke="${HUE.b}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>` }) }
@@ -38,16 +39,22 @@ const PANELS = {
   },
 
   'Openings Book'(X, el) {
-    const b = h('div.body'), bar = h('div.bar.pad'); el.append(bar, b); let stamp = 0
+    const b = h('div.body'), bar = h('div.bar.pad'); el.append(bar, b); let stamp = 0, seen
+    // Let's Check: the deepest evaluation known, and a way to ask for one
+    const check = ({ eval: e, visits }, fen) => h('div.bar.pad', { style: 'padding-left:0;padding-right:0' }, e ? [h('b', { style: 'font-size:17px' }, evalText(e)), h('span.grow', fig(e.line)), h('span.dim.small', { title: visits > 1 ? `You have looked at this position ${visits} times` : '' }, `Depth ${e.depth}, ${e.source}`)] : h('span.dim.grow', 'Nobody has analysed this position yet.'), btn('Ask for Analysis', async () => { await A.fetch('https://www.chessdb.cn/cdb.php', { action: 'queue', board: fen }); toast('The Chess Cloud Database is analysing this position. Look again in a minute.'); setTimeout(() => fen === X.fen() && draw(), 45000) }))
     const src = () => pref('bookSource', 'Masters'), draw = async () => {
       const my = ++stamp, fen = X.fen(), s = src(); bar.replaceChildren(select([['Masters', 'Online: master games'], ['Players', 'Online: all players'], ['File', pref('book') ? 'Book: ' + pref('book').split(/[\\/]/).pop() : 'A book on this PC']], s, async v => { if (v === 'File' && !pref('book')) { const p = await A.chooseFile('ctg'); if (!p) return draw(); setPref('book', p) } setPref('bookSource', v); draw() }), s === 'File' ? btn('Choose Another…', async () => { const p = await A.chooseFile('ctg'); if (p) { setPref('book', p); draw() } }) : null, h('b', { style: 'margin-left:auto' }, X.opening))
       await wait(120); if (my !== stamp) return
       try {
-        let l, games = []; if (s === 'File') l = await core('book', { fen, path: pref('book') }); else { const t = await A.fetch(`https://explorer.lichess.org/${s === 'Masters' ? 'masters' : 'lichess'}`, { fen, moves: 20, topGames: s === 'Masters' ? 15 : 4 }); l = await core('explorer', { fen, json: t }); games = JSON.parse(t).topGames || [] } if (my !== stamp) return
-        b.replaceChildren(l.length ? moveTable(l, m => X.play(m.u)) : empty('book', 'Out of book', 'No games are known from this position.'), games.length ? h('div', h('h2', 'Top games'), h('table.g', games.map(g => h('tr.a', { onclick: () => attempt(async () => A.openWindow('board', { pgn: await A.fetch(s === 'Masters' ? 'https://explorer.lichess.org/masters/pgn/' + g.id : 'https://lichess.org/game/export/' + g.id) })) }, h('td', g.white.name), h('td.n', g.white.rating), h('td', g.black.name), h('td.n', g.black.rating), h('td', { white: '1-0', black: '0-1' }[g.winner] || '½-½'), h('td.n', g.year))))) : '')
+        let l, games = [], live = null; if (s === 'File') l = await core('book', { fen, path: pref('book') }); else {
+          const got = f => f.then(x => x, e => { why = e; return null }), cdb = a => A.fetch('https://www.chessdb.cn/cdb.php', { action: a, board: fen }); let why
+          const [t, cloud, all, pv] = await Promise.all([got(A.fetch(`https://explorer.lichess.org/${s === 'Masters' ? 'masters' : 'lichess'}`, { fen, moves: 20, topGames: s === 'Masters' ? 15 : 4 })), A.fetch('https://lichess.org/api/cloud-eval', { fen, multiPv: 5 }).catch(() => null), got(cdb('queryall')), got(cdb('querypv'))]); if (my !== stamp) return
+          live = await core('live', { fen, explorer: t, cloud, all, pv, again: fen === seen }); seen = fen; l = live.moves; games = t ? JSON.parse(t).topGames || [] : []; if (why && !l.length) throw why
+        } if (my !== stamp) return
+        b.replaceChildren(live ? check(live, fen) : '', l.length ? moveTable(l, m => X.play(m.u)) : empty('book', 'Out of book', 'No games are known from this position.'), games.length ? h('div', h('h2', 'Top games'), h('table.g', games.map(g => h('tr.a', { onclick: () => attempt(async () => A.openWindow('board', { pgn: await A.fetch(s === 'Masters' ? 'https://explorer.lichess.org/masters/pgn/' + g.id : 'https://lichess.org/game/export/' + g.id) })) }, h('td', g.white.name), h('td.n', g.white.rating), h('td', g.black.name), h('td.n', g.black.rating), h('td', { white: '1-0', black: '0-1' }[g.winner] || '½-½'), h('td.n', g.year))))) : '')
       } catch (e) { if (my === stamp) b.replaceChildren(empty('cloud', 'The book cannot be read', e.message, btn('Try Again', draw))) }
     }
-    return { update: draw, close() { stamp++ } }
+    return { update: draw, close() { stamp++; seen = null } }
   },
 
   Reference(X, el) {

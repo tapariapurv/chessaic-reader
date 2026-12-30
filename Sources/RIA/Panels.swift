@@ -43,6 +43,7 @@ struct KibitzerPane: View {
     private func copyIn(_ l: Engine.Line) { guard engine.position == session.position else { return }; let n = session.node; session.playMoves(l.pv); session.go(n) }
     private func tool(_ t: String, _ i: String, _ a: @escaping () -> Void) -> some View { Button(t, systemImage: i, action: a).labelStyle(.iconOnly).buttonStyle(.bordered).controlSize(.small).help(t) }
 }
+func evalText(_ cp: Int?, _ mate: Int?) -> String { mate.map { "#\($0)" } ?? cp.map { String(format: "%+.2f", Double($0) / 100) } ?? "" }
 func line(_ l: [Move], from p: Position) -> String {
     var q = p, s = ""
     for (i, m) in l.enumerated() { s += (q.black ? (i == 0 ? "\(q.fullmove)... " : "") : "\(q.fullmove).") + q.san(m, figurines: true) + " "; q.apply(m) }
@@ -56,6 +57,7 @@ struct MoveTable: View {
     var body: some View {
         let rows = moves.enumerated().map { Row(id: $0.offset, san: position.san($0.element.move, figurines: true) + $0.element.symbol, m: $0.element) }
         let all = max(1, moves.reduce(0) { $0 + $1.games })
+        let known = moves.contains { $0.cp != nil || $0.mate != nil }
         Table(rows) {
             TableColumn("Move") { r in Button(r.san) { play(r.m.move) }.buttonStyle(.plain).fontWeight(r.m.main ? .bold : .regular).foregroundStyle(r.m.avoid ? Color.red : r.m.main ? .green : .primary).help(r.m.avoid ? "Marked: avoid" : r.m.main ? "Marked: main move" : "Play this move") }.width(80)
             TableColumn("Games") { r in Text("\(r.m.games)").monospacedDigit() }.width(70)
@@ -63,6 +65,7 @@ struct MoveTable: View {
             TableColumn("Score") { r in Text(r.m.total == 0 ? "" : String(format: "%.0f %%", r.m.score)).monospacedDigit() }.width(56)
             TableColumn("Result") { r in ResultBar(win: r.m.wins, draw: r.m.draws, loss: r.m.losses) }.width(min: 90, ideal: 140)
             TableColumn("Elo") { r in Text(r.m.elo == 0 ? "" : "\(r.m.elo)").monospacedDigit().foregroundStyle(.secondary) }.width(50)
+            if known { TableColumn("Eval") { r in Text(evalText(r.m.cp, r.m.mate)).monospacedDigit() }.width(56) }
         }
     }
 }

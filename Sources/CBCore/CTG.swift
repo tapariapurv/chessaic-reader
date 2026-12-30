@@ -1,7 +1,7 @@
 import Foundation
 
 public struct BookMove: Sendable {
-    public var move: Move, games = 0, wins = 0, draws = 0, losses = 0, elo = 0, symbol = "", main = false, avoid = false
+    public var move: Move, games = 0, wins = 0, draws = 0, losses = 0, elo = 0, symbol = "", main = false, avoid = false, cp: Int?, mate: Int?
     public init(move: Move) { self.move = move }
     public var total: Int { wins + draws + losses }
     /// Score in per cent for the side that plays the move.

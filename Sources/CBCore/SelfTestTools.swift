@@ -132,6 +132,15 @@ public func selfTestTools() throws -> [String] {
     var picks = Set<String>()
     for r in stride(from: 0.0, to: 1, by: 0.05) { var x = Playout(.start); x.play([(x.position.parseUCI("e2e4")!, 30), (x.position.parseUCI("d2d4")!, 25), (x.position.parseUCI("g2g4")!, -120)], roll: r); picks.insert(x.moves[0].uci) }
     ok(picks == ["e2e4", "d2d4"], "playout picks \(picks)")
+    // Live Book: answers put together, only deeper evaluations replace older ones, and all of it is there again next time
+    let lf = FileManager.default.temporaryDirectory.appendingPathComponent("live-\(UInt32.random(in: 0 ... .max)).txt"), lp = Position.start.after(Position.start.parseUCI("e2e4")!)
+    var lb = LiveBook(file: lf)
+    let ls = lb.sheet(lp, cloud: Data(#"{"depth":30,"pvs":[{"moves":"e7e5 g1f3","cp":22}]}"#.utf8), all: "move:c7c5,score:-15,rank:2|move:g7g5,score:-29995", pv: "score:-18,depth:40,pv:e7e5|g1f3")
+    ok(ls.moves.map { [$0.move.uci, "\($0.cp ?? 0)", "\($0.mate ?? 0)"] } == [["c7c5", "15", "0"], ["e7e5", "22", "0"], ["g7g5", "0", "3"]] && ls.eval?.cp == 18 && ls.visits == 1, "live book \(ls)")
+    ok(!lb.keep(lp, .init(cp: 5, depth: 39, source: "x", line: [])) && lb.keep(lp, .init(cp: 7, depth: 41, source: "x", line: ["e7e5"])), "live book depth")
+    lb = LiveBook(file: lf); let lt = lb.sheet(.start)
+    ok(lb.eval(lp)?.cp == 7 && lt.moves.first?.cp == 7 && lb.sheet(lp).visits == 2, "live book on disk")
+    try? FileManager.default.removeItem(at: lf)
     // Endgame tables, when a folder with the 3 and 4 piece ones is given
     if let d = ProcessInfo.processInfo.environment["RIA_SYZYGY"] {
         ok(Tablebase.open(d) >= 4, "tables open")

@@ -215,7 +215,7 @@ function serve(req) {   // with ranges, so that jumping in a video works
 
 // MARK: What the screens can ask for
 
-const HOSTS = ['explorer.lichess.org', 'lichess.org', 'api.chess.com']
+const HOSTS = ['explorer.lichess.org', 'lichess.org', 'api.chess.com', 'www.chessdb.cn']
 const filters = { any: [{ name: 'Chess files', extensions: ['cbh', 'pgn', 'ctg', 'cbv', 'cbz', 'exe'] }], pgn: [{ name: 'PGN', extensions: ['pgn'] }], exe: [{ name: 'Chess engines', extensions: ['exe'] }], ctg: [{ name: 'Opening books', extensions: ['ctg'] }] }
 const calls = {
   core, settings: () => settings, set: (w, k, v) => set(k, v), openWindow: (w, k, a) => { openWindow(k, a) }, cancel: (w, op) => { live.cancel(op + w.id); heavy.cancel(op + w.id) },

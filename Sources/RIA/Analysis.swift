@@ -147,7 +147,11 @@ enum Online {
         struct Name: Decodable { let eco, name: String }
         let topGames: [Top]?, opening: Name?
     }
-    struct Cloud: Decodable { struct PV: Decodable { let moves: String, cp: Int?, mate: Int? }; let depth: Int, pvs: [PV] }
+    /// The evaluations known on this Mac, also those of one's own engines.
+    @MainActor static let book = LiveBook(file: Library.folder.appendingPathComponent("Live Book.txt"))
+    static func cloudDB(_ action: String, _ p: Position) async throws -> String {
+        String(decoding: try await get("https://www.chessdb.cn/cdb.php", ["action": action, "board": p.fen]), as: UTF8.self)
+    }
     struct Table: Decodable { struct M: Decodable { let uci: String }; let category: String, dtz: Int?, dtm: Int?, moves: [M] }
 }
 
@@ -159,6 +163,7 @@ struct OnlinePanel: View {
     @State private var problem: String?
     @State private var shown = Position.start
     @State private var busy = true
+    @State private var asked: Position?
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
@@ -166,11 +171,12 @@ struct OnlinePanel: View {
                     Text(info?.opening.map { "\($0.eco)  \($0.name)" } ?? "Master Games").font(.system(size: 13, weight: .semibold))
                     if !verdict.isEmpty { Text(verdict).font(.system(size: 12)).foregroundStyle(.secondary).textSelection(.enabled) }
                 }.lineLimit(1)
-                Spacer(); Text("from Lichess").font(.system(size: 11)).foregroundStyle(.secondary)
+                Spacer()
+                Button(asked == shown ? "Asked" : "Ask for Analysis") { ask(session.position) }.disabled(asked == shown).help("Asks the free Chess Cloud Database to analyse this position. It is sent the position, nothing else.")
             }.padding(10)
             HSplitView {
                 Group {
-                    if let problem { note(problem) } else if moves.isEmpty { note(busy ? "Loading…" : "No master game reached this position.") }
+                    if let problem { note(problem) } else if moves.isEmpty { note(busy ? "Loading…" : "Nothing is known about this position yet.") }
                     else { MoveTable(position: shown, moves: moves) { m in if shown == session.position { session.playMoves([m]) } } }
                 }.frame(minWidth: 300)
                 List(info?.topGames ?? []) { t in
@@ -187,18 +193,32 @@ struct OnlinePanel: View {
         try? await Task.sleep(for: .milliseconds(300))       // not for every move while leafing through a game
         if Task.isCancelled { return }
         busy = true
-        async let v = evaluate(p)
-        do {
-            let d = try await Online.get("https://explorer.lichess.org/masters", ["fen": p.fen, "moves": "20", "topGames": "15"])
-            let m = try explorerMoves(d, p), i = try JSONDecoder().decode(Online.Opening.self, from: d)
-            if Task.isCancelled { return }
-            moves = m; info = i; problem = nil
-        } catch { if Task.isCancelled { return }; moves = []; info = nil; problem = error.localizedDescription }
+        async let table = evaluate(p)
+        async let cloud = try? Online.get("https://lichess.org/api/cloud-eval", ["fen": p.fen, "multiPv": "5"])
+        async let all = try? Online.cloudDB("queryall", p)
+        async let pv = try? Online.cloudDB("querypv", p)
+        var d: Data?, why: String?
+        do { d = try await Online.get("https://explorer.lichess.org/masters", ["fen": p.fen, "moves": "20", "topGames": "15"]) } catch { why = error.localizedDescription }
+        let c = await cloud, a = await all, v = await pv, t = await table
+        if Task.isCancelled { return }
+        let s = Online.book.sheet(p, explorer: d, cloud: c, all: a, pv: v, visit: p != shown || busy)
+        moves = s.moves; info = d.flatMap { try? JSONDecoder().decode(Online.Opening.self, from: $0) }; problem = moves.isEmpty ? why : nil
+        verdict = !t.isEmpty ? t : s.eval.map { e in
+            var q = p, l: [Move] = []
+            for u in e.line.prefix(8) { guard let m = q.parseUCI(u) else { break }; l.append(m); q.apply(m) }
+            return "\(evalText(e.cp, e.mate))  \(line(l, from: p))  (depth \(e.depth), \(e.source))"
+        } ?? ""
         shown = p; busy = false
-        let s = await v
-        if !Task.isCancelled { verdict = s }
     }
-    /// Endgame tables for seven pieces or fewer, else the evaluation others have already computed.
+    private func ask(_ p: Position) {
+        asked = p
+        Task {
+            do { _ = try await Online.cloudDB("queue", p); try await Task.sleep(for: .seconds(45)); if session.position == p { await load(p) } }
+            catch { problem = error.localizedDescription }
+            if asked == p { asked = nil }
+        }
+    }
+    /// Endgame tables, for seven pieces or fewer.
     private func evaluate(_ p: Position) async -> String {
         if let t = Tablebase.moves(p)?.first {
             return "Endgame table: \(t.result == 0 ? "Draw" : (t.result > 0) == p.black ? "Black wins" : "White wins"), best is \(p.san(t.move, figurines: true))"
@@ -210,10 +230,7 @@ struct OnlinePanel: View {
             let best = t.moves.first.flatMap { p.parseUCI($0.uci) }.map { ", best is \(p.san($0, figurines: true))" } ?? ""
             return s.isEmpty ? "" : "Endgame table: \(s)\(t.dtm.map { $0 == 0 ? "" : " (mate in \((abs($0) + 1) / 2))" } ?? "")\(best)"
         }
-        guard let d = try? await Online.get("https://lichess.org/api/cloud-eval", ["fen": p.fen]), let c = try? JSONDecoder().decode(Online.Cloud.self, from: d), let l = c.pvs.first else { return "" }
-        var q = p, pv: [Move] = []
-        for u in l.moves.split(separator: " ").prefix(8) { guard let m = q.parseUCI(String(u)) else { break }; pv.append(m); q.apply(m) }
-        return "\(l.mate.map { "#\($0)" } ?? String(format: "%+.2f", Double(l.cp ?? 0) / 100))/\(c.depth)  \(line(pv, from: p))"
+        return ""
     }
     private func open(_ id: String) {
         Task { do { Go.board(BoardRequest(pgn: String(decoding: try await Online.get("https://explorer.lichess.org/masters/pgn/\(id)"), as: UTF8.self))) } catch { Library.shared.error = error.localizedDescription } }

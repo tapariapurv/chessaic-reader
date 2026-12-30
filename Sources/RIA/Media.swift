@@ -233,6 +233,7 @@ extension Array {
         var q = p
         for u in w[(k + 1)...].prefix(depthOfLine) { guard let m = q.parseUCI(u) else { break }; l.pv.append(m); q.apply(m) }
         if let i = lines.firstIndex(where: { $0.id == l.id }) { lines[i] = l } else { lines.append(l); lines.sort { $0.id < $1.id } }
+        if l.id == 1, l.depth >= 20, time == nil, skill == nil { Online.book.keep(p, .init(cp: l.cp, mate: l.mate, depth: l.depth, source: name, line: l.pv.map(\.uci))) }
         if let n = num("nps") { speed = n > 1_000_000 ? String(format: "%.1f MN/s", Double(n) / 1e6) : "\(n / 1000) kN/s" }
     }
 }

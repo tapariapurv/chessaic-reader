@@ -59,6 +59,7 @@ func open(_ j: J, _ k: String = "db") throws -> Open {
     let o = Open(try openDatabase(URL(fileURLWithPath: p))); dbs[p] = o
     return o
 }
+let liveBook = LiveBook(file: ProcessInfo.processInfo.environment["CHESSAIC_CACHE"].map { URL(fileURLWithPath: $0).appendingPathComponent("Live Book.txt") })
 func positions(_ o: Open) -> Positions? {
     if o.index == nil { o.index = Positions.of(o.db, path: dbs.first { $0.value === o }?.key ?? "", folder: ProcessInfo.processInfo.environment["CHESSAIC_CACHE"].map { URL(fileURLWithPath: $0) }, cancelled: cancelled, progress: { progress($0, "games") }) }
     return stopped ? nil : o.index
@@ -86,7 +87,7 @@ func header(_ j: J, over old: Header) -> Header {
 }
 func json(_ t: Tally) -> J { ["id": t.id, "games": t.games, "white": t.white, "draws": t.draws, "black": t.black, "points": t.points, "score": t.score, "detail": t.detail] }
 func json(_ b: BookMove, _ p: Position) -> J {
-    ["u": b.move.uci, "s": p.san(b.move), "games": b.games, "white": b.wins, "draws": b.draws, "black": b.losses, "score": b.score, "elo": b.elo, "sym": b.symbol, "main": b.main, "avoid": b.avoid]
+    ["u": b.move.uci, "s": p.san(b.move), "games": b.games, "white": b.wins, "draws": b.draws, "black": b.losses, "score": b.score, "elo": b.elo, "sym": b.symbol, "main": b.main, "avoid": b.avoid, "cp": b.cp as Any? ?? NSNull(), "mate": b.mate as Any? ?? NSNull()]
 }
 func san(_ l: [Move], from p: Position) -> String {
     var p = p, out = ""
@@ -406,6 +407,16 @@ nonisolated(unsafe) let ops: [String: (J) throws -> Any] = [
     "tables": { j in Tablebase.open(j.s("path").isEmpty ? nil : j.s("path")) },
     "tablebase": { j in let p = try pos(j); return Tablebase.moves(p).map { l in ["result": Tablebase.result(p) as Any, "moves": l.map { ["u": $0.move.uci, "s": p.san($0.move), "result": $0.result, "distance": $0.distance] as J }] as J } ?? [:] as J },
     "book": { j in let p = try pos(j); return try CTGBook(URL(fileURLWithPath: j.s("path"))).moves(p).map { json($0, p) } },
+    "live": { j in
+        let p = try pos(j), d = { (k: String) in j[k] is String ? Data(j.s(k).utf8) : nil }
+        let r = liveBook.sheet(p, explorer: d("explorer"), cloud: d("cloud"), all: j["all"] as? String, pv: j["pv"] as? String, visit: !j.b("again"))
+        var a: J = ["moves": r.moves.map { json($0, p) }, "visits": r.visits]
+        if let e = r.eval { a["eval"] = ["cp": e.cp, "mate": e.mate as Any? ?? NSNull(), "depth": e.depth, "source": e.source, "line": san(e.line.reduce(into: ([Move](), p)) { s, u in if s.0.count < 12, let m = s.1.parseUCI(u) { s.0.append(m); s.1 = s.1.after(m) } }.0, from: p)] as J }
+        return a
+    },
+    "liveKeep": { j in
+        liveBook.keep(try pos(j), .init(cp: j.i("cp"), mate: j["mate"] as? Int, depth: j.i("depth"), source: j.s("source"), line: j["pv"] as? [String] ?? []))
+    },
     "explorer": { j in let p = try pos(j); return try explorerMoves(Data(j.s("json").utf8), p).map { json($0, p) } },
     "reference": { j in
         let o = try open(j), p = try pos(j), r = reference(o.db, p, filter(j), in: j.b("fast") ? positions(o) : o.index, cancelled: cancelled)
