@@ -13,6 +13,9 @@ Step by step guides: https://tapariapurv.github.io/chessaic-reader/guides/
 - **Analysis**: Full Analysis of a game with move marks and an evaluation graph, an evaluation bar and best move arrows you can switch on or off, Show Threat, and play against the engine from any position.
 - **Openings and endgames**: the Online tab shows master games, cloud evaluations and endgame tablebases from Lichess. It needs the internet, but no account.
 - **Offline endgame tables**: get the Syzygy tables for up to 4 pieces (4 MB) or 5 pieces (980 MB) in Get Engines, or choose a folder of your own.
+- **Openings book**: built in, made from a year of master games in The Week in Chess. Shows how often each move is played and how it scores, without the internet.
+- **My Games**: your saved games are one click away on the first screen.
+- **Updates**: the app looks for a new version once a day and installs it when you say so. Check yourself with Check for Updates.
 - **Live Book**: master games, everyone's games and cloud analysis for the position on the board, from Lichess and chessdb.cn. Ask the cloud to analyse a new position. No account.
 - **Online Database**: up to a million recent tournament games from The Week in Chess, added to every week, with a built-in position index. Add Lumbra's Gigabase or any PGN.
 - **Player Encyclopedia**: the FIDE rating list with rating history and photos, a player's openings and results, and a board to prepare against them.

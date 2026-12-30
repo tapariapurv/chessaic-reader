@@ -11,6 +11,15 @@ if let c = env["RIA_LINK"] {
     dispatchMain()
 }
 
+// cbcheck book <out> <pgn>... makes the book that comes with the app.
+if CommandLine.arguments.count > 3, CommandLine.arguments[1] == "book" {
+    let out = URL(fileURLWithPath: CommandLine.arguments[2]), d = OpeningBook.build(try CommandLine.arguments.dropFirst(3).map { try PGNDatabase(URL(fileURLWithPath: $0)) }, least: 5)
+    try d.write(to: out)
+    let b = try OpeningBook(out), l = b.moves(.start), e4 = b.moves(Position(fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1")!)
+    check(l.count > 5 && l[0].games > 1000 && ["e2e4", "d2d4"].contains(l[0].move.uci) && e4.contains { $0.move.uci == "c7c5" }, "opening book")
+    print(d.count, l.prefix(3).map { "\($0.move.uci) \($0.games) \(Int($0.score))% \($0.elo)" }); exit(0)
+}
+
 func check(_ c: Bool, _ m: String) { if !c { print("FAIL", m); exit(1) } }
 
 check(perft(.start, 3) == 8902, "perft start")

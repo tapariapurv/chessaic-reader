@@ -106,7 +106,7 @@ struct DatabaseWindow: View {
     }
     private func fill() {
         switch place {
-        case .mine: files = library.databases + library.books
+        case .mine: files = [Library.myGames] + library.databases + library.books
         case .purchased: files = (library.databases + library.books).filter { library.isInstalled($0) && $0 != Library.myGames && $0 != Library.clip }
         case .folder(let u): files = contents(u)
         }
@@ -121,7 +121,7 @@ struct DatabaseWindow: View {
             Big(Act("Go Up One Level", "arrow.up.square.fill", .cbGreen, on: path != nil && path!.path != "/") { up() })
             Big(Act("Install", "square.and.arrow.down.fill", .cbGreen) { choose(install: true) })
         }
-        Group_("Board") { Big(Act("Board", "checkerboard.rectangle", .cbRed) { if let c = chosen, c.db == picked { Go.board(c.db, c.game) } else { Go.new() } }); Big(Act("Repertoire", "book.pages.fill", .cbGreen) { Go.report(.repertoire(black: false)) }) }
+        Group_("Board") { Big(Act("My Games", "star.fill", .cbGold) { Go.list(Library.myGames) }); Big(Act("Board", "checkerboard.rectangle", .cbRed) { if let c = chosen, c.db == picked { Go.board(c.db, c.game) } else { Go.new() } }); Big(Act("Repertoire", "book.pages.fill", .cbGreen) { Go.report(.repertoire(black: false)) }) }
         Group_("Database") {
             Small(Act("Open Games List", "list.bullet.rectangle", on: model != nil) { if let u = picked { Go.list(u) } },
                   Act("Show in Finder", "magnifyingglass", on: picked != nil) { if let u = picked { NSWorkspace.shared.activateFileViewerSelecting([u]) } },

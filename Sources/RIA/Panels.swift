@@ -89,27 +89,30 @@ struct ResultBar: View {
 struct BookPanel: View {
     @Bindable var session: Session
     @AppStorage("book") private var path = ""
-    @State private var book: CTGBook?
+    @State private var find: ((Position) -> [BookMove])?
     @State private var problem: String?
     var body: some View {
         let books = Library.shared.books
         VStack(spacing: 0) {
-            if books.isEmpty {
-                ContentUnavailableView("No Opening Book", systemImage: "book.closed", description: Text("Drop a ChessBase book (.ctg with its .cto and .ctb files) on the window."))
-            } else {
-                Picker("Book", selection: $path) { ForEach(books, id: \.path) { Text($0.deletingPathExtension().lastPathComponent).tag($0.path) } }.frame(maxWidth: 320).padding(8)
+            Group {
+                Picker("Book", selection: $path) { Text("Master Games (built in)").tag(""); ForEach(books, id: \.path) { Text($0.deletingPathExtension().lastPathComponent).tag($0.path) } }.frame(maxWidth: 320).padding(8)
+                    .help("To add a ChessBase book, drop its .ctg, .cto and .ctb files on the window")
+                if let o = Openings.name(session.position) { Text("\(o.eco)  \(o.name)").font(.headline).padding(.horizontal, 8).padding(.bottom, 6) }
                 if let problem { Text(problem).foregroundStyle(.secondary).frame(maxHeight: .infinity) }
-                else if let book {
-                    let m = book.moves(session.position)
+                else if let find {
+                    let m = find(session.position)
                     if m.isEmpty { Text("This position is not in the book.").foregroundStyle(.secondary).frame(maxHeight: .infinity) }
                     else { MoveTable(position: session.position, moves: m) { session.playMoves([$0]) } }
                 }
             }
         }
         .task(id: path + "\(books.count)") {
-            if !books.contains(where: { $0.path == path }) { path = books.first?.path ?? "" }
-            guard !path.isEmpty else { return }
-            do { book = try CTGBook(URL(fileURLWithPath: path)); problem = nil } catch { book = nil; problem = error.localizedDescription }
+            if !path.isEmpty, !books.contains(where: { $0.path == path }) { path = "" }
+            do {
+                if path.isEmpty { find = try OpeningBook(Bundle.main.url(forResource: "book", withExtension: "bin") ?? URL(fileURLWithPath: "book.bin")).moves }
+                else { find = try CTGBook(URL(fileURLWithPath: path)).moves }
+                problem = nil
+            } catch { find = nil; problem = error.localizedDescription }
         }
     }
 }

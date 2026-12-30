@@ -428,7 +428,7 @@ nonisolated(unsafe) let ops: [String: (J) throws -> Any] = [
     "ideas": { j in let i = Ideas(try pos(j)); return ["white": i.white, "black": i.black, "general": i.general] },
     "tables": { j in Tablebase.open(j.s("path").isEmpty ? nil : j.s("path")) },
     "tablebase": { j in let p = try pos(j); return Tablebase.moves(p).map { l in ["result": Tablebase.result(p) as Any, "moves": l.map { ["u": $0.move.uci, "s": p.san($0.move), "result": $0.result, "distance": $0.distance] as J }] as J } ?? [:] as J },
-    "book": { j in let p = try pos(j); return try CTGBook(URL(fileURLWithPath: j.s("path"))).moves(p).map { json($0, p) } },
+    "book": { j in let p = try pos(j), u = URL(fileURLWithPath: j.s("path")); if u.pathExtension == "bin" { return try OpeningBook(u).moves(p).map { json($0, p) } }; return try CTGBook(URL(fileURLWithPath: j.s("path"))).moves(p).map { json($0, p) } },
     "live": { j in
         let p = try pos(j), d = { (k: String) in j[k] is String ? Data(j.s(k).utf8) : nil }
         let r = liveBook.sheet(p, explorer: d("explorer"), cloud: d("cloud"), all: j["all"] as? String, pv: j["pv"] as? String, visit: !j.b("again"))

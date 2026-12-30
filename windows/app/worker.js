@@ -30,7 +30,7 @@ async function start() {
   call({ op: 'openings', path: workerData.openings })
 }
 function call(j) {
-  j = { ...j }
+  j = { ...j }; if (j.op === 'book' && !j.path) j.path = path.join(path.dirname(workerData.openings), 'book.bin')   // the built-in one
   for (const k of PATHS) if (typeof j[k] === 'string') j[k] = inward(j[k])
   const b = Buffer.from(JSON.stringify(j)), p = core.cb_alloc(b.length)
   new Uint8Array(core.memory.buffer, p, b.length).set(b)

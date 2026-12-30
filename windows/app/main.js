@@ -151,6 +151,31 @@ async function busy(w, key, f) {   // one download of a kind at a time, with pro
   try { return await f(a.signal, (p, s) => tell('download', { key, p, s })) } catch (e) { if (a.signal.aborted) return; throw e } finally { jobs.delete(key); tell('download', { key, done: true }) }
 }
 const run = (cmd, args) => new Promise((yes, no) => spawn(cmd, args, { windowsHide: true, stdio: 'ignore' }).on('error', no).on('exit', c => c ? no(new Error('The file could not be unpacked.')) : yes()))
+// MARK: Updates, from the releases on GitHub
+
+let checking = false, installer = null
+const older = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); return false }
+async function checkUpdates(w, quiet) {
+  if (checking) return; checking = true
+  const page = 'https://github.com/tapariapurv/chessaic-reader/releases/latest', ask = o => dialog.showMessageBox(w, { type: 'info', title: 'ChessAic Reader', noLink: true, ...o }).then(r => r.response)
+  try {
+    const r = await net.fetch('https://api.github.com/repos/tapariapurv/chessaic-reader/releases/latest'); if (!r.ok) fail('The update server did not answer. Try again later.')
+    const j = await r.json(), v = j.tag_name.replace(/^v/, ''), a = j.assets.find(a => a.name === 'ChessAic-Reader-Setup.exe'); set('updateCheck', Date.now())
+    if (!older(app.getVersion(), v)) { if (!quiet) await ask({ message: 'You have the newest version', detail: 'ChessAic Reader ' + app.getVersion() }); return }
+    const n = await ask({ message: `ChessAic Reader ${v} is available`, detail: `You have ${app.getVersion()}. The app closes, updates and opens again. Your games stay as they are.`, buttons: ['Install and Reopen', 'Later', 'What’s New'], cancelId: 1 })
+    if (n === 2) shell.openExternal(page); if (n) return
+    quiet = false   // from here on the user waits for it
+    if (!a?.digest?.startsWith('sha256:')) fail('This release has no download for Windows.')
+    const to = path.join(app.getPath('temp'), `ChessAic-Reader-${v.replace(/[^\d.]/g, '')}-Setup.exe`); let got = 0
+    await download({ url: a.browser_download_url, size: a.size, sha: a.digest.slice(7) }, to, c => { got += c; if (!w.isDestroyed()) w.setProgressBar(got / a.size) })
+    if (!w.isDestroyed()) w.setProgressBar(-1)
+    installer = to; BrowserWindow.getAllWindows().forEach(x => x.close())   // boards with changes ask first; the installer starts once all are closed
+  } catch (e) {
+    if (!w.isDestroyed()) w.setProgressBar(-1)
+    if (!quiet && await ask({ type: 'warning', message: 'The update did not work', detail: e.message, buttons: ['Open Download Page', 'Cancel'], cancelId: 1 }) === 0) shell.openExternal(page)
+  } finally { checking = false }
+}
+app.on('will-quit', () => { if (installer) spawn(installer, ['--updated', '/S', '--force-run'], { detached: true, stdio: 'ignore' }).unref() })
 function lend() { const e = engineList().find(e => e.program && !e.remote); if (!e) fail('Install an engine on this computer first.'); return remote.share(e.program, settings.lend.token) }
 function engineList() {
   const l = engines.catalogue.map(e => { const at = path.join(data('Engines', e.id), 'program.txt'); return { id: e.id, name: e.name, text: e.text, size: e.get[0].size, program: exists(at) ? fs.readFileSync(at, 'utf8') : null } })
@@ -313,6 +338,7 @@ const calls = {
     else if (c) await cloud.folder(c.path).list()
     await cloudBusy; cloudSaid = { at: 0, error: '' }; set('cloud', c || null); if (c) { await shareGames(); cloudSoon(60000) } else clearTimeout(cloudTimer); return cloudState()
   },
+  checkUpdates: w => checkUpdates(w), autoUpdate: w => { if (Date.now() - (settings.updateCheck || 0) > 864e5) return checkUpdates(w, true) },
   databases, myGames: async () => { if (!exists(myGames())) { fs.mkdirSync(library(), { recursive: true }); fs.writeFileSync(myGames(), '') } return myGames() },
   repertoire: (w, black) => { const p = repertoire(black); if (!exists(p)) { fs.mkdirSync(library(), { recursive: true }); fs.writeFileSync(p, '') } return p },
   memory: (w, m) => { const p = library('Repertoire Training.json'); if (m) return writeSafely(p, JSON.stringify(m)); try { return JSON.parse(fs.readFileSync(p, 'utf8')) } catch { return {} } },

@@ -39,4 +39,5 @@ async function databaseWindow(arg) {
   places = await A.places(); await load(); on('library', load); on('changed', load); on('open', l => attempt(async () => { for (const p of l) await openPath(p) }))
   addEventListener('keydown', e => { const k = e.key.toLowerCase(); if (e.ctrlKey && k === 'o') attempt(openAny); else if (e.ctrlKey && k === 'n') attempt(newDatabase); else if (e.key === 'F11') A.fullScreen(); else if (e.key === 'F5') attempt(load); else return; e.preventDefault() })
   for (const p of arg.open || []) await attempt(() => openPath(p))
+  if (pref('autoUpdate', true)) setTimeout(() => A.autoUpdate(), 15000)
 }

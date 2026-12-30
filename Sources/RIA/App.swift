@@ -19,9 +19,9 @@ import UniformTypeIdentifiers
 final class Delegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
         Cloud.shared.start()
-        Task { try? await Task.sleep(for: .seconds(15)); await OnlineDatabase.shared.daily() }
+        Task { try? await Task.sleep(for: .seconds(15)); await OnlineDatabase.shared.daily(); await Updater.daily() }
         if UserDefaults.standard.bool(forKey: "lend") { RemoteEngines.shared.lend(true) }
-        UserDefaults.standard.register(defaults: ["figurines": true, "coordinates": true, "showLast": true, "textSize": 14.0, "multipv": 1, "folders": true])
+        UserDefaults.standard.register(defaults: ["autoUpdate": true, "figurines": true, "coordinates": true, "showLast": true, "textSize": 14.0, "multipv": 1, "folders": true])
         NSApp.setActivationPolicy(.regular)
         if let u = Bundle.main.url(forResource: "openings", withExtension: "tsv"), let t = try? String(contentsOf: u, encoding: .utf8) { Openings.load(t) }
         TableStore.shared.open()
@@ -229,6 +229,7 @@ struct Commands: SwiftUI.Commands {
     @AppStorage("sounds") private var sounds = false
     var body: some SwiftUI.Commands {
         let s = w?.session, moved = (s?.node ?? 0) > 0, _ = Go.window = open
+        CommandGroup(after: .appInfo) { Button("Check for Updates…") { Task { await Updater.check() } } }
         CommandGroup(replacing: .newItem) {
             Button("New Game") { if let w { w.new() } else { Go.new() } }.keyboardShortcut("n")
             Button("Board Window") { Go.new() }.keyboardShortcut("b")

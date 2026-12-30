@@ -143,6 +143,7 @@ struct SettingsView: View {
     @AppStorage("textSize") private var size = 14.0
     @AppStorage("language") private var language = 0
     @AppStorage("sounds") private var sounds = false
+    @AppStorage("autoUpdate") private var autoUpdate = true
     @AppStorage("engine") private var engine = ""
     @AppStorage("threads") private var threads = 0
     @AppStorage("appearance") private var appearance = ""
@@ -153,7 +154,7 @@ struct SettingsView: View {
                     Picker("Colours", selection: $board) { ForEach(boardThemes, id: \.name) { Text($0.name).tag($0.name) } }
                     Picker("Pieces", selection: $pieces) { ForEach(PieceArt.styles, id: \.name) { Text($0.name).tag($0.name) } }
                     LabeledContent("Preview") { HStack(spacing: 0) { ForEach([1, 10, 3, 12, 5, 14], id: \.self) { p in Image(nsImage: Pieces.image(p, 36)).background(Color(nsColor: p % 2 == 0 ? theme().dark : theme().light)) } }.clipShape(.rect(cornerRadius: 8)).id(board + pieces) }
-                    Toggle("Show coordinates", isOn: $coordinates); Toggle("Play a sound with each move", isOn: $sounds)
+                    Toggle("Show coordinates", isOn: $coordinates); Toggle("Play a sound with each move", isOn: $sounds); Toggle("Check for updates once a day", isOn: $autoUpdate)
                     Picker("Appearance", selection: $appearance) { Text("System").tag(""); Text("Light").tag("light"); Text("Dark").tag("dark") }
                 }.formStyle(.grouped)
             }

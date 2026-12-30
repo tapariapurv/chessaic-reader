@@ -21,6 +21,10 @@
    "to": "openings.tsv"
   },
   {
+   "from": "../../Resources/book.bin",
+   "to": "book.bin"
+  },
+  {
    "from": "../../Resources/syzygy.tsv",
    "to": "syzygy.tsv"
   },
