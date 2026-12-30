@@ -112,6 +112,15 @@ private struct BoardBody: View {
         }
         Group_("Openings") {
             Big(Act("Online Database", "globe", lit: w.tab == "Online") { w.tab = "Online" }); Big(Act("Openings Book", "book.closed.fill", .cbGold, lit: w.tab == "Openings Book") { w.tab = "Openings Book" })
+            BigMenu(title: "Repertoire", icon: "book.pages.fill", tint: .cbGreen) {
+                ForEach([false, true], id: \.self) { b in
+                    Section(b ? "Black Repertoire" : "White Repertoire") {
+                        Button("Add Line up to Here") { w.addToRepertoire(black: b, line: true) }.disabled(s.node == 0)
+                        Button("Add Whole Game") { w.addToRepertoire(black: b, line: false) }.disabled(s.game.nodes.count < 2)
+                        Button("Open and Train") { Go.report(.repertoire(black: b)) }
+                    }
+                }
+            }
         }
         Group_("Play Against the Engine") {
             if s.opponent == nil {

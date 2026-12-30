@@ -278,4 +278,26 @@ public struct Repertoire: Sendable {
         return m
     }
     public func due(_ m: [String: Memory], now: Date = .now) -> [Card] { cards.filter { (m[$0.id]?.due ?? .distantPast) <= now } }
+
+    /// A common reply the repertoire has no answer to.
+    public struct Gap: Identifiable, Sendable { public let id: String, node: Int, move: Move, games: Int, share: Double }
+    /// Replies played in at least a tenth of the games that reach a position of the repertoire, the most frequent first.
+    public static func gaps(_ g: Game, black: Bool, in index: Positions, cancelled: () -> Bool = { false }) -> [Gap] {
+        var covered: Set<String> = [], ask: [(node: Int, position: Position)] = [], todo = [(0, g.start, 0)], seen: Set<String> = []
+        while let (n, p, ply) = todo.popLast() {
+            let kids = g.nodes[n].children, i = id(p)
+            if p.black == black { if !kids.isEmpty { covered.insert(i) } }
+            else if n > 0 || black, !kids.isEmpty || ply < 6, seen.insert(i).inserted { ask.append((n, p)) }
+            for c in kids { todo.append((c, p.after(g.nodes[c].move), ply + 1)) }
+        }
+        var l: [Gap] = []
+        for (n, p) in ask {
+            if cancelled() { break }
+            var times: [Move: Int] = [:], all = 0
+            for r in index.find(p) where !r.move.isNull { times[r.move, default: 0] += 1; all += 1 }
+            guard all >= 20 else { continue }
+            for (m, k) in times where k * 10 >= all && !covered.contains(id(p.after(m))) { l.append(Gap(id: id(p) + m.uci, node: n, move: m, games: k, share: Double(k) / Double(all))) }
+        }
+        return l.sorted { ($0.games, $0.id) > ($1.games, $1.id) }
+    }
 }

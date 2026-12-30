@@ -103,5 +103,9 @@ public func selfTestTools() throws -> [String] {
     let cards = Repertoire(rep, black: false).cards
     ok(cards.count == 4 && cards.first { $0.answers.count == 2 && $0.position.fullmove == 3 } != nil, "repertoire cards \(cards.count)")
     var mem = Repertoire.answer(nil, right: true); ok(mem.box == 1 && mem.due > .now, "card right"); mem = Repertoire.answer(mem, right: false); ok(mem.box == 0 && mem.due <= .now, "card wrong")
+    // Gaps: 1.e4 is met by c5 in the repertoire, by e5 in half of the games
+    let many = try! base((0..<40).map { ("[White \"A\($0)\"]", $0 % 2 == 0 ? "1. e4 e5 2. Nf3 *" : "1. e4 c5 2. Nf3 *") }, "gaps")
+    let gaps = Repertoire.gaps(g("1. e4 c5 2. Nf3 *", h("", "")), black: false, in: Positions(many)!)
+    ok(gaps.count == 1 && gaps[0].move.uci == "e7e5" && gaps[0].games == 20 && gaps[0].share == 0.5, "repertoire gaps \(gaps.count)")
     return bad
 }

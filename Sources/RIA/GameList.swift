@@ -68,6 +68,7 @@ struct GameList: NSViewRepresentable {
             }
             add("Export PGN…", #selector(export)); m.addItem(.separator())
             if picked.count > 1 { add("Merge into One Game", #selector(merge)) }
+            add("Add Openings to White Repertoire", #selector(whiteLines)); add("Add Openings to Black Repertoire", #selector(blackLines))
             if picked.count == 1, let h = model?.db.header(picked[0]), !h.isText {
                 for n in [h.white, h.black] where !n.isEmpty { let i = NSMenuItem(title: "Report on \(n)", action: #selector(player), keyEquivalent: ""); i.target = self; i.representedObject = n; m.addItem(i) }
             }
@@ -76,6 +77,9 @@ struct GameList: NSViewRepresentable {
         private func games() -> [Game] { guard let db = model?.db else { return [] }; return picked.compactMap { try? db.game($0) } }
         private func add(to u: URL) { Library.shared.copy(games(), to: u) }
         @objc private func copyOver(_ i: NSMenuItem) { if let u = i.representedObject as? URL { add(to: u) } }
+        /// The first twelve moves of each game.
+        @objc private func whiteLines() { Repertoires.add(games(), black: false, plies: 24) }
+        @objc private func blackLines() { Repertoires.add(games(), black: true, plies: 24) }
         @objc private func merge() { if let g = Game.merged(games()) { Go.board(g) } else { Library.shared.error = "These games start from different positions." } }
         @objc private func player(_ i: NSMenuItem) { if let u = model?.id, let n = i.representedObject as? String { Go.report(.player(db: u, name: n)) } }
         @objc private func openPicked() { if let i = picked.first { open(i) } }

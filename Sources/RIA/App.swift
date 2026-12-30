@@ -98,6 +98,22 @@ struct Chrome: ViewModifier {
     }
 }
 
+/// Games one after another, with a heading when they belong together.
+@MainActor func printGames(_ games: [Game], title: String = "") {
+    let i = NSPrintInfo.shared.copy() as! NSPrintInfo; i.horizontalPagination = .fit; i.isVerticallyCentered = false
+    let v = NSTextView(frame: NSRect(x: 0, y: 0, width: i.paperSize.width - i.leftMargin - i.rightMargin, height: 100)), t = NSMutableAttributedString()
+    v.appearance = NSAppearance(named: .aqua)
+    if !title.isEmpty { t.append(NSAttributedString(string: title + "\n\n", attributes: [.font: NSFont.boldSystemFont(ofSize: 22)])) }
+    for g in games {
+        let h = g.header
+        t.append(NSAttributedString(string: "\(title.isEmpty ? gameTitle(h) : h.white)\n", attributes: [.font: NSFont.boldSystemFont(ofSize: 16)]))
+        if title.isEmpty { t.append(NSAttributedString(string: [h.event, h.site, h.dateText, h.eco].filter { !$0.isEmpty }.joined(separator: ", ") + "\n\n", attributes: [.font: NSFont.systemFont(ofSize: 11)])) }
+        t.append(Notation(g, size: 12).out); t.append(NSAttributedString(string: "\n\n"))
+    }
+    v.textStorage!.setAttributedString(t); v.sizeToFit()
+    NSPrintOperation(view: v, printInfo: i).run()
+}
+
 enum Dialog: String, Identifiable { case header, setup, goto, before, after, engines; var id: String { rawValue } }
 
 /// One board window.
@@ -181,15 +197,13 @@ enum Dialog: String, Identifiable { case header, setup, goto, before, after, eng
         savePanel(s.replacingOccurrences(of: "<body>", with: "<body>\(title)"), name: gameTitle(h) + ".html", type: .html)
     }
     private func esc(_ s: String) -> String { s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;") }
-    func printGame() {
-        let i = NSPrintInfo.shared.copy() as! NSPrintInfo; i.horizontalPagination = .fit; i.isVerticallyCentered = false
-        let v = NSTextView(frame: NSRect(x: 0, y: 0, width: i.paperSize.width - i.leftMargin - i.rightMargin, height: 100)), h = session.game.header
-        v.appearance = NSAppearance(named: .aqua)
-        let t = NSMutableAttributedString(string: "\(gameTitle(h))\n", attributes: [.font: NSFont.boldSystemFont(ofSize: 16)])
-        t.append(NSAttributedString(string: [h.event, h.site, h.dateText, h.eco].filter { !$0.isEmpty }.joined(separator: ", ") + "\n\n", attributes: [.font: NSFont.systemFont(ofSize: 11)]))
-        t.append(Notation(session.game, size: 12).out); v.textStorage!.setAttributedString(t); v.sizeToFit()
-        NSPrintOperation(view: v, printInfo: i).run()
+    /// Adds the moves up to the board's position, or the whole game with its variations, to a repertoire.
+    func addToRepertoire(black: Bool, line: Bool) {
+        var g = session.game
+        if line { var l = Game(), n = 0; l.start = g.start; for x in g.path(to: session.node) { n = l.play(g.nodes[x].move, at: n) }; g = l }
+        Repertoires.add([g], black: black)
     }
+    func printGame() { printGames([session.game]) }
     func printBoard() {
         let v = BoardNSView(frame: NSRect(x: 0, y: 0, width: 400, height: 400)); v.appearance = NSAppearance(named: .aqua); v.position = session.position; v.turned = session.flipped
         NSPrintOperation(view: v).run()
@@ -265,6 +279,10 @@ struct Commands: SwiftUI.Commands {
             Button("Game Review") { s?.reviewGame() }.keyboardShortcut("r", modifiers: [.command, .shift]).disabled(s == nil || s?.analysis != nil)
             Toggle("Best Move Arrows", isOn: Binding { s?.hints == true } set: { s?.hints = $0 }).keyboardShortcut("b", modifiers: [.command, .shift]).disabled(s == nil)
             Button("Full Analysis") { s?.analyseGame(ms: 500) }.keyboardShortcut("a", modifiers: [.command, .shift]).disabled(s == nil || s?.analysis != nil)
+            Menu("Repertoire") {
+                ForEach([false, true], id: \.self) { b in Button("Add Line to \(b ? "Black" : "White")") { w?.addToRepertoire(black: b, line: true) }.disabled((s?.node ?? 0) == 0) }
+                Divider(); Button("Open Repertoire") { Go.report(.repertoire(black: false)) }.keyboardShortcut("t", modifiers: [.command, .shift])
+            }
             Button("Get Engines…") { w?.dialog = .engines }.disabled(s == nil)
             Button("Default Kibitzer") { s?.toggleKibitzer() }.keyboardShortcut("k").disabled(s == nil)
             Button("Remove All Kibitzers") { s?.removeKibitzers() }.disabled(s?.kibitzers.isEmpty != false)
