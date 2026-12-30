@@ -111,6 +111,16 @@ for path in CommandLine.arguments.dropFirst() where ProcessInfo.processInfo.envi
     timed("keys", { parallel(db.count) { i -> GameKeys? in try? db.game(i).keys() } }) { l in
         let e = Dictionary(grouping: l.flatMap(\.endgames), by: \.name).map { ($0.key, $0.value.count) }.sorted { $0.1 > $1.1 }.prefix(5).map { "\($0.0) \($0.1)" }
         return Theme.allCases.map { t in "\(t.name) \(l.count { $0.themes[t] != nil })" }.joined(separator: ", ") + " | " + e.joined(separator: ", ") }
+    timed("headers", { parallel(db.count) { db.header($0).moves } }) { "\($0.reduce(0, +))" }
+    var x: Positions?
+    timed("index", { x = Positions(db) }) { "" }
+    timed("cut short", { parallel(db.count) { i -> String? in guard let g = try? db.game(i) else { return "unreadable" }; let h = db.header(i); return (g.mainline.count + 1) / 2 + g.start.fullmove - 1 < h.moves - 1 ? "\(i) \(h.title)" : nil } }) { "\($0.count) \($0.prefix(4))" }
+    timed("find start", { reference(db, .start, in: x) }) { "\($0.games.count)" }
+    timed("find line", { reference(db, p, in: x) }) { "\($0.games.count) \(reference(db, p).games == $0.games)" }
+    timed("quick report", { openingReport(db, p, in: x) }) { "\($0?.all.games ?? 0)" }
+    if let g = try? db.game(db.count / 2) {
+        timed("quick novelty", { novelty(g, in: db, index: x) }) { n in "same: \(n?.known == novelty(g, in: db)?.known)" }
+    }
     timed("report", { openingReport(db, p) }) { r in
         guard let r else { return "none" }
         let lines = r.lines.prefix(3).map { l -> String in var q = p; return l.moves.map { m in let s = q.san(m); q.apply(m); return s }.joined(separator: " ") + " \(l.tally.games)" }
@@ -127,3 +137,31 @@ for path in CommandLine.arguments.dropFirst() where ProcessInfo.processInfo.envi
     let mine = hs.indices.filter { hs[$0].white == who || hs[$0].black == who }, sample = mine.enumerated().filter { $0.offset % 3 == 0 }.map(\.element)
     try timed("identify", { identify(try sample.map { (try db.game($0), hs[$0].black == who) }, in: db) }) { "\($0.prefix(3).map { "\($0.name.prefix(4)) \(Int($0.score))" })" }
 }
+
+// RIA_ERRORS=<engine>, RIA_WHO=<player>: an error report on the newest games, as the app makes it.
+for path in CommandLine.arguments.dropFirst() { if let sf = ProcessInfo.processInfo.environment["RIA_ERRORS"], let who = ProcessInfo.processInfo.environment["RIA_WHO"] {
+    let db = try openDatabase(URL(fileURLWithPath: path)), e = Process(), i = Pipe(), o = Pipe()
+    e.executableURL = URL(fileURLWithPath: sf); e.standardInput = i; e.standardOutput = o; try e.run()
+    func say(_ s: String) { i.fileHandleForWriting.write(Data((s + "\n").utf8)) }
+    let mine = (0..<db.count).map(db.header).filter { $0.white == who || $0.black == who }.sorted { $0.date > $1.date }.prefix(16)
+    var all = ErrorReport(), text = Data()
+    for h in mine {
+        let g = try db.game(h.id), moves = g.mainline.map { g.nodes[$0].move }; var p = g.start, v: [MoveVerdict] = []
+        for k in 0...moves.count {
+            if p.legalMoves().isEmpty { v.append(.init(over: p)) } else {
+                say("position fen \(p.fen)\ngo movetime 50"); var cp = 0, mate: Int?, best: [Move] = [], done = false
+                while !done { while let nl = text.firstIndex(of: 10) {
+                    let w = String(decoding: text[text.startIndex..<nl], as: UTF8.self).split(separator: " ").map(String.init); text = Data(text[(nl + 1)...])
+                    if w.first == "bestmove" { best = [p.parseUCI(w[1])!]; done = true; break }
+                    if let s = w.firstIndex(of: "score"), let n = Int(w[s + 2]) { let n = p.black ? -n : n; if w[s + 1] == "mate" { mate = n } else { cp = n; mate = nil } }
+                }; if !done { text += o.fileHandleForReading.availableData } }
+                v.append(.init(cp: cp, mate: mate, chance: mate.map { $0 > 0 ? 1 : 0 } ?? winChance(cp), depth: 0, best: best))
+            }
+            if k < moves.count { p.apply(moves[k]) }
+        }
+        let was = all.slips.count; all.add(g, v, black: h.black == who, index: h.id)
+        print(h.title, h.result, "errors", all.slips.count - was, "White’s chances", stride(from: 0, to: v.count, by: 8).map { Int(v[$0].chance * 100) })
+    }
+    print("accuracy", all.accuracy, "won", all.won, "of", all.winning, "saved", all.saved, "of", all.losing); all.advice.forEach { print($0) }
+    say("quit")
+} }

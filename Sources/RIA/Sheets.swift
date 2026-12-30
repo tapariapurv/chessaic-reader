@@ -5,9 +5,13 @@ struct SearchSheet: View {
     let model: DatabaseModel
     let board: Position
     @State var q: Query
-    @State private var usePosition: Bool
+    @State private var place: Int            // the board: 0 ignored, 1 exact, 2 similar
+    @State private var material: String
+    @State private var route: String
     @Environment(\.dismiss) private var dismiss
-    init(model: DatabaseModel, board: Position) { self.model = model; self.board = board; _q = State(initialValue: model.query); _usePosition = State(initialValue: model.query.position != nil) }
+    init(model: DatabaseModel, board: Position) { self.model = model; self.board = board; _q = State(initialValue: model.query); _place = State(initialValue: model.query.position != nil ? 1 : model.like != nil ? 2 : 0); _material = State(initialValue: model.query.material?.text ?? ""); _route = State(initialValue: model.query.manoeuvre?.text ?? "") }
+    private var badMaterial: Bool { !material.isEmpty && Material(material) == nil }
+    private var badRoute: Bool { !route.isEmpty && Manoeuvre(route) == nil }
     var body: some View {
         VStack(spacing: 0) {
             Form {
@@ -26,16 +30,28 @@ struct SearchSheet: View {
                 }
                 Section("Contents") {
                     TextField("Comment contains", text: $q.comment)
-                    Toggle("Position on the board", isOn: $usePosition)
+                    Picker("Position on the board", selection: $place) { Text("Ignore").tag(0); Text("Exactly this").tag(1); Text("Similar to it").tag(2) }
                 }
+                Section {
+                    TextField("Material", text: $material, prompt: Text("R v B+P"))
+                    if badMaterial { Text("Write the pieces of each side, such as Q v R+R or R+P* v R+P*.").foregroundStyle(Color.cbRed).font(.caption) }
+                    TextField("Manoeuvre", text: $route, prompt: Text("Nb1-d2-f1-g3"))
+                    if badRoute { Text("Write the piece and its squares, such as Nf3-d2-c4. A ? stands for any square.").foregroundStyle(Color.cbRed).font(.caption) }
+                    LabeledContent("Themes") {
+                        Menu(q.themes.isEmpty ? "Any" : q.themes.map(\.name).sorted().joined(separator: ", ")) {
+                            ForEach(Theme.allCases, id: \.self) { t in Toggle(t.name, isOn: Binding { q.themes.contains(t) } set: { if $0 { q.themes.insert(t) } else { q.themes.remove(t) } }) }
+                        }.fixedSize()
+                    }
+                    Picker("Endgame", selection: $q.endgame) { Text("Any").tag(""); ForEach(["Pawn", "Rook", "Queen", "Bishop", "Knight", "Bishop and knight", "Rook and minor piece", "Rook against minor piece", "Queen and rook", "Queen and minor piece"], id: \.self) { Text($0).tag($0 + " endings") } }
+                } header: { Text("Patterns") } footer: { Text("K Q R B N P are the pieces, and P* means any number of pawns. Games open at the move that was found.").foregroundStyle(.secondary) }
             }.formStyle(.grouped)
             HStack {
-                Button("Reset") { q = Query(); usePosition = false }
+                Button("Reset") { q = Query(); place = 0; material = ""; route = "" }
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Search") { q.position = usePosition ? board : nil; model.query = q; dismiss() }.keyboardShortcut(.defaultAction)
+                Button("Search") { q.position = place == 1 ? board : nil; q.material = Material(material); q.manoeuvre = Manoeuvre(route); model.query = q; model.like = place == 2 ? board : nil; dismiss() }.keyboardShortcut(.defaultAction).disabled(badMaterial || badRoute)
             }.padding(20)
-        }.frame(width: 460, height: 620)
+        }.frame(width: 480, height: 680)
     }
 }
 

@@ -50,7 +50,7 @@ public func playerStats(_ hs: [Header], _ name: String) -> PlayerStats? {
         strength: st.values.sorted { $0.id < $1.id }, speeds: list(sp), performance: perf, peak: peak, streak: best, unbeaten: longest, meanMoves: moves / mine.count)
 }
 /// The opening family a header names, from its ECO code.
-func opening(_ h: Header) -> String {
+public func opening(_ h: Header) -> String {
     let n = h.extra.first { $0.0 == "Opening" }?.1 ?? openingName(h.eco)
     return n.isEmpty ? "" : String(n.prefix { $0 != ":" })
 }
@@ -126,7 +126,7 @@ public func styleReport(_ all: [String: Style], _ name: String) -> StyleReport? 
         if others.count >= 10 { rank = (Double(others.count { $0.mean(i) < v }) + Double(others.count { $0.mean(i) == v }) / 2) / Double(others.count) }
         else if u + v > 0 { rank = v / (u + v) }
         rank = 0.5 + (rank - 0.5) * Double(me.games) / Double(me.games + 4)   // few games say little
-        return .init(name: Style.names[i], value: v, usual: u, rank: rank, words: rank >= 0.5 ? Style.more[i] : Style.less[i])
+        return .init(name: Style.names[i], value: v, usual: u, rank: rank, words: abs(rank - 0.5) < 0.12 ? "about average" : rank > 0.5 ? Style.more[i] : Style.less[i])
     }
     return StyleReport(traits: traits, games: me.games, among: others.count)
 }
@@ -141,16 +141,18 @@ public struct ErrorReport: Sendable {
     public var accuracy: Double { let m = colors.reduce(0) { $0 + $1.moves }; return m == 0 ? 0 : colors.reduce(0) { $0 + $1.accuracy } / Double(m) }
     /// What to work on, in sentences.
     public var advice: [String] {
+        // A handful of errors shows no pattern.
         var l: [String] = []
         func rate(_ r: Row) -> Double { Double(r.slips) / Double(max(1, r.moves)) }
-        func worst(_ rows: [Row], _ least: Int) -> Row? { rows.filter { $0.moves >= least }.max { rate($0) < rate($1) } }
         let total = colors.reduce(0) { $0 + $1.slips }, moves = max(1, colors.reduce(0) { $0 + $1.moves }), usual = Double(total) / Double(moves)
+        func worst(_ rows: [Row], _ least: Int) -> Row? { rows.filter { $0.moves >= least && $0.slips >= 3 && total >= 8 }.max { rate($0) < rate($1) } }
         if let p = worst(phases, 30), rate(p) > usual * 1.15 { l.append("Most errors come in the \(p.id.lowercased()): one in every \(Int((1 / rate(p)).rounded())) moves, against one in \(Int((1 / max(usual, 0.001)).rounded())) overall.") }
         if let p = worst(pieces, 25), rate(p) > usual * 1.25 { l.append("\(p.id) moves go wrong more often than the others.") }
         if let p = worst(states, 25), rate(p) > usual * 1.25 { l.append("Concentration drops in \(p.id.lowercased()) positions.") }
         if winning >= 3 { l.append("Won \(won) of \(winning) games with a winning position\(won * 4 < winning * 3 ? ", so finishing games is worth training" : "").") }
         if losing >= 3 { l.append("Saved \(saved) of \(losing) games from a lost position.") }
         if let o = worst(openings, 30), rate(o) > usual * 1.3 { l.append("The hardest opening is the \(o.id).") }
+        if l.isEmpty { l.append(total < 8 ? "Too few errors in these games to show a pattern. Analyse more games for advice." : "The errors are spread evenly, with no clear weak spot.") }
         return l
     }
 

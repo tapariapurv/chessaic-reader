@@ -4,6 +4,7 @@ import Foundation
 public func selfTestTools() throws -> [String] {
     var bad: [String] = []
     func ok(_ c: Bool, _ n: String) { if !c { bad.append(n) } }
+    ok(PGN.length(Bytes(Array("1. e4 {99. x} e5 2. Nf3 (2. f4 exf4 3. Nf3) Nc6 3. Bb5 1/2-1/2".utf8)), from: 0) == 3, "move count without PlyCount")
     func g(_ moves: String, _ tags: String = "") -> Game { PGN.parse(Bytes(Array("\(tags)\n\n\(moves)\n".utf8)))[0] }
     func h(_ w: String, _ b: String, _ r: String = "*", _ y: Int = 2000, _ we: Int = 0, _ be: Int = 0) -> String { "[Event \"T\"]\n[White \"\(w)\"]\n[Black \"\(b)\"]\n[Date \"\(y).01.02\"]\n[Result \"\(r)\"]\n[WhiteElo \"\(we)\"]\n[BlackElo \"\(be)\"]" }
 
@@ -53,6 +54,15 @@ public func selfTestTools() throws -> [String] {
     f = .init(); f.yearFrom = 1971; ok(reference(db, p, f).games == [2], "filter year")
     var fast = Header(); fast.extra = [("TimeControl", "180+2")]; var slow = fast; slow.extra = [("TimeControl", "40/5400+30:1800+30")]
     ok(Speed.of(fast) == .blitz && Speed.of(slow) == .classical, "time control")
+    if let x = Positions(db) {
+        var q = Position.start, same = true
+        for s in ["e4", "e5", "Nf3", "Nc6", "Bb5"] { let (a, b) = (reference(db, q), reference(db, q, in: x)); same = same && a.games == b.games && a.moves.map(\.move) == b.moves.map(\.move); if let m = q.parseSAN(s) { q.apply(m) } }
+        let n = novelty(try! db.game(0), in: db), m = novelty(try! db.game(0), in: db, index: x)
+        ok(n?.known == m?.known && n?.before == m?.before, "novelty by index")
+        let c = Position(fen: "rbbnnkrq/pppppppp/8/8/8/8/PPPPPPPP/RBBNNKRQ w GAga - 0 1")
+        ok(c?.fen.contains(" KQkq ") == true, "Shredder-FEN castling")
+        ok(same && x.find(.start).count > 0, "position index")
+    }
     let r = openingReport(db, p)
     ok(r?.all.games == 4 && r?.moves.first.map { p.san($0.move) } == "Bc4" && r?.years.count == 3 && r?.lines.isEmpty == false && r?.first?.year == 1959 && r?.white.contains { $0.text == "Bf1-c4-b3" } == true, "opening report \(r?.white.map(\.text) ?? [])")
 

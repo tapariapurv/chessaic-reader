@@ -143,6 +143,8 @@ extension Array {
     private var last: Position?
     private var skill: Int?
     private var time: Int?
+    @ObservationIgnored var threads: Int?      // set for engines that work side by side
+    @ObservationIgnored var multi: Int?        // how many moves to weigh in timed thinking
     private var reply: CheckedContinuation<(move: Move?, line: Line?), Never>?
     init(path: String? = nil, skill: Int? = nil, ms: Int? = nil) { own = path; self.skill = skill; time = ms }
 
@@ -206,9 +208,9 @@ extension Array {
             case "id" where w.count > 2 && w[1] == "name": name = w[2...].joined(separator: " ")
             case "uciok":
                 let d = UserDefaults.standard
-                send("setoption name MultiPV value \(time != nil ? 1 : max(1, d.integer(forKey: "multipv")))")
+                send("setoption name MultiPV value \(time != nil ? multi ?? 1 : max(1, d.integer(forKey: "multipv")))")
                 if let skill { send("setoption name Skill Level value \(skill)") }
-                send("setoption name Threads value \(d.integer(forKey: "threads") > 0 ? d.integer(forKey: "threads") : max(1, ProcessInfo.processInfo.activeProcessorCount / 2))")
+                send("setoption name Threads value \(threads ?? (d.integer(forKey: "threads") > 0 ? d.integer(forKey: "threads") : max(1, ProcessInfo.processInfo.activeProcessorCount / 2)))")
                 send("isready")
             case "readyok": ready = true; go()
             case "bestmove": thinking = false; if waiting == nil, let position { answer(w.count > 1 ? position.parseUCI(w[1]) : nil) }; if waiting != nil { go() }

@@ -34,7 +34,8 @@ public final class PGNDatabase: Database {
     private func raw(_ i: Int) -> Bytes { b.from(offsets[i]).slice(0, (i + 1 < count ? offsets[i + 1] : b.count) - offsets[i]) }
 
     public func header(_ i: Int) -> Header {
-        var h = PGN.tags(raw(i)).0
+        let r = raw(i); var (h, _, p) = PGN.tags(r)
+        if h.moves == 0 { h.moves = PGN.length(r, from: p) }
         h.id = i
         return h
     }
@@ -96,6 +97,25 @@ private let glyphNAG = ["!": 1, "?": 2, "!!": 3, "??": 4, "!?": 5, "?!": 6]
 private let colorLetters: [Character: Int] = ["G": 2, "Y": 3, "R": 4, "B": 7, "C": 8, "O": 9]
 
 public enum PGN {
+    /// The last move number of the game itself, outside comments and variations.
+    static func length(_ b: Bytes, from start: Int) -> Int {
+        var p = start, depth = 0, n = 0, last = 0
+        while p < b.count {
+            let c = b.u8(p)
+            switch c {
+            case 123: while p < b.count, b.u8(p) != 125 { p += 1 }
+            case 59: while p < b.count, b.u8(p) != 10 { p += 1 }
+            case 40: depth += 1
+            case 41: depth -= 1
+            case 48...57 where n < 10_000: n = n * 10 + Int(c) - 48; p += 1; continue
+            case 46: if depth == 0, n > 0 { last = n }
+            default: break
+            }
+            n = 0; p += 1
+        }
+        return last
+    }
+
     static func tags(_ b: Bytes) -> (Header, String?, Int) {
         var h = Header(), fen: String?, p = 0
         while p < b.count {

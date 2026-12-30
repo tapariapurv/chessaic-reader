@@ -11,6 +11,8 @@ import UniformTypeIdentifiers
             .windowStyle(.hiddenTitleBar).defaultSize(width: 1180, height: 740).handlesExternalEvents(matching: [])
         WindowGroup(id: "board", for: BoardRequest.self) { $r in BoardWindow(request: $r) }
             .windowStyle(.hiddenTitleBar).defaultSize(width: 1280, height: 820).handlesExternalEvents(matching: [])
+        WindowGroup(id: "report", for: ReportRequest.self) { $r in if let r { ReportWindow(r: r) } }
+            .windowStyle(.hiddenTitleBar).defaultSize(width: 1080, height: 780).handlesExternalEvents(matching: []).restorationBehavior(.disabled)
         Settings { SettingsView() }
     }
 }
@@ -18,6 +20,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
         UserDefaults.standard.register(defaults: ["figurines": true, "coordinates": true, "showLast": true, "textSize": 14.0, "multipv": 1, "folders": true])
         NSApp.setActivationPolicy(.regular)
+        if let u = Bundle.main.url(forResource: "openings", withExtension: "tsv"), let t = try? String(contentsOf: u, encoding: .utf8) { Openings.load(t) }
         // Started in the background, macOS may open no window at all.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { if !NSApp.windows.contains(where: { $0.isVisible || $0.isMiniaturized }) { Go.database() } }
         // ChessBase habits: outside the board and text fields, Ctrl with a letter does what ⌘ with it does.
@@ -40,7 +43,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
 }
 
 /// What a board window shows. The same game never opens twice.
-struct BoardRequest: Codable, Hashable { var db: URL?, index: Int?, video: URL?, pgn: String?, new: UUID? }
+/// `node` is the move to show; `prep` opens the Reference tab on the games of one player.
+struct BoardRequest: Codable, Hashable { var db: URL?, index: Int?, video: URL?, pgn: String?, new: UUID?, node: Int?, prep: ReferenceFilter? }
 
 /// Opens windows from anywhere.
 @MainActor enum Go {
@@ -50,7 +54,13 @@ struct BoardRequest: Codable, Hashable { var db: URL?, index: Int?, video: URL?,
     static func database() { window?(id: "database") }
     static func list(_ u: URL) { if Library.shared.model(u) != nil { window?(id: "list", value: u) } }
     static func board(_ r: BoardRequest) { window?(id: "board", value: r) }
-    static func board(_ db: URL, _ i: Int) { board(BoardRequest(db: db, index: i)) }
+    /// Opens a game, at a move when one is given; a window that already shows the game comes forward.
+    static func board(_ db: URL, _ i: Int, at node: Int = 0) {
+        if node > 0, let w = boards.allObjects.first(where: { $0.session.database?.id == db && $0.session.index == i && node < $0.session.game.nodes.count }) { w.session.go(node); board(BoardRequest(db: db, index: i)) }
+        else { board(BoardRequest(db: db, index: i, node: node > 0 ? node : nil)) }
+    }
+    static func board(_ g: Game) { board(BoardRequest(pgn: PGN.write(g), new: UUID())) }
+    static func report(_ r: ReportRequest) { window?(id: "report", value: r) }
     static func new() { board(BoardRequest(new: UUID())) }
     static func last() {
         if let l = UserDefaults.standard.stringArray(forKey: "last"), l.count == 2, let i = Int(l[1]), FileManager.default.fileExists(atPath: l[0]) { board(URL(fileURLWithPath: l[0]), i) }
@@ -100,6 +110,7 @@ enum Dialog: String, Identifiable { case header, setup, goto, before, after, eng
     var ribbon = "Home"
     var folded = false
     var tab = "Notation"
+    var filter = ReferenceFilter()     // which games the Reference tab counts
     var side = 0.5
     var videoAt = 0.52
     var kibitzerAt = 0.7
@@ -116,10 +127,11 @@ enum Dialog: String, Identifiable { case header, setup, goto, before, after, eng
         guard !begun else { return }
         begun = true; session.owner = self; Go.boards.add(self); Go.front = self
         if let u = r?.db, FileManager.default.fileExists(atPath: u.path) { model = Library.shared.model(u) }
-        if let m = model, let i = r?.index, i < m.db.count { session.open(m, i) }
+        if let m = model, let i = r?.index, i < m.db.count { session.open(m, i); if let n = r?.node, n < session.game.nodes.count { session.go(n) } }
         else if let v = r?.video, FileManager.default.fileExists(atPath: v.path) { session.play(v); layout("Video") }
         else if let g = r?.pgn.flatMap({ PGN.parse($0).first }) { session.load(g) }
         else { session.new() }
+        if let f = r?.prep { filter = f; session.flipped = f.color == 1; tab = "Reference" }
     }
     func nextTab() { let t = Self.tabs; tab = t[((t.firstIndex(of: tab) ?? 0) + 1) % t.count] }
     func layout(_ n: String) {

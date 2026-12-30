@@ -5,7 +5,8 @@ import SwiftUI
 /// Everything the user has installed or opened, and the jobs that bring it in.
 @MainActor @Observable final class Library {
     static let shared = Library()
-    static let folder = URL.applicationSupportDirectory.appendingPathComponent("ChessAic Reader")
+    /// Named after the app, so a renamed test copy keeps its own library.
+    static let folder = URL.applicationSupportDirectory.appendingPathComponent(Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "ChessAic Reader")
     static let installed = folder.appendingPathComponent("Library")
     static let myGames = installed.appendingPathComponent("My Games.pgn")
     static let clip = installed.appendingPathComponent("Clip Database.pgn")
@@ -253,12 +254,25 @@ struct Installer {
 }
 
 /// One open database: the visible rows, their order and the filter.
+/// Runs slow work off the main thread; stops with the task that asked for it and then gives nil.
+@MainActor func work<T>(_ f: @escaping (@escaping () -> Bool) -> T) async -> T? {
+    let t = DatabaseModel.Token()
+    let r = await withTaskCancellationHandler { await Task.detached(priority: .userInitiated) { f { t.stop } }.value } onCancel: { t.stop = true }
+    return Task.isCancelled ? nil : r
+}
+
 @MainActor @Observable final class DatabaseModel: Identifiable {
     let db: Database
     nonisolated let id: URL
     private(set) var rows: [Int] = []
     private(set) var busy = false
-    var query = Query() { didSet { if query != oldValue { reload() } } }
+    var query = Query() { didSet { if query != oldValue { subset = nil; reload() } } }
+    /// Only these games, each at the move that made it a hit; used by the indexes and reports.
+    var subset: [(game: Int, node: Int)]? { didSet { if subset != nil || oldValue != nil { reload() } } }
+    /// Games with a position like this one come first, the most alike on top.
+    var like: Position? { didSet { if like != oldValue { reload() } } }
+    @ObservationIgnored private var found: [Int: Int] = [:]
+    @ObservationIgnored private var kept: [String: Any] = [:]
     var sort: (column: String, ascending: Bool) = ("", true) { didSet { reload() } }
     private var run = 0
     let videos: [URL]
@@ -279,11 +293,17 @@ struct Installer {
 
     func reload() {
         run += 1
-        let mine = run, q = query, db = db, (col, up) = sort
+        let mine = run, q = query, db = db, (col, up) = sort, only = subset, like = like
+        kept = [:]
         let token = Token(); current?.stop = true; current = token
         busy = true
         Task.detached(priority: .userInitiated) {
-            var r = q.isEmpty ? Array(0..<db.count) : search(db, q) { token.stop }
+            var r = only.map { $0.map(\.game) } ?? (q.isEmpty ? Array(0..<db.count) : search(db, q) { token.stop })
+            var at = Dictionary((only ?? []).map { ($0.game, $0.node) }) { a, _ in a }
+            if let like {
+                let fit = Set(r), s = similar(db, like, limit: 1000) { token.stop }.filter { fit.contains($0.game) }
+                r = s.map(\.game); at = Dictionary(s.map { ($0.game, $0.node) }) { a, _ in a }
+            }
             if !col.isEmpty {
                 let keyed: [(Int, String, Int)] = parallel(r.count, cancelled: { token.stop }) { [r] k in
                     let h = db.header(r[k])
@@ -302,8 +322,29 @@ struct Installer {
                     return ((a.1, a.2) < (b.1, b.2)) == up
                 }.map(\.0)
             }
-            await MainActor.run { [r] in if self.run == mine { self.rows = r; self.busy = false } }
+            await MainActor.run { [r, at] in if self.run == mine { self.rows = r; self.found = at; self.busy = false } }
         }
+    }
+    /// Where the search hit: the move to show when the game opens.
+    func node(_ i: Int) -> Int {
+        if let n = found[i] { return n }
+        guard query.needsGame, let g = try? db.game(i) else { return 0 }
+        return query.find(g) ?? 0
+    }
+    /// Slow facts about the whole database, worked out once until it changes.
+    func once<T>(_ name: String, _ f: @escaping (Database, @escaping () -> Bool) -> T) async -> T? {
+        if let v = kept[name] as? T { return v }
+        let db = db, mine = run
+        guard let v = await work({ f(db, $0) }) else { return nil }
+        if mine == run { kept[name] = v }
+        return v
+    }
+    /// The index behind the Reference tab. It goes on being built when the board moves on.
+    func positions() async -> Positions? {
+        if let t = kept["positions"] as? Task<Positions?, Never> { return await t.value }
+        let db = db, t = Task.detached(priority: .userInitiated) { Positions(db) }
+        kept["positions"] = t
+        return await t.value
     }
     final class Token: @unchecked Sendable { var stop = false }
     private var current: Token?

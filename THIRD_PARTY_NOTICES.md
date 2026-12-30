@@ -55,3 +55,7 @@ No engine is part of this app. Get Engines downloads them from their authors' ow
 ## Online data
 
 The opening explorer, cloud evaluations, tablebases and Lichess games come from lichess.org. Chess.com games come from Chess.com's public data service. This app is not made or endorsed by either.
+
+## Opening names
+
+`openings.tsv` comes from the lichess-org/chess-openings project, which puts it in the public domain (CC0 1.0).

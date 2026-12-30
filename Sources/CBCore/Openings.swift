@@ -33,7 +33,7 @@ public enum Openings {
 
 // MARK: Filters
 
-public enum Speed: Int, CaseIterable, Sendable {
+public enum Speed: Int, CaseIterable, Codable, Sendable {
     case classical, rapid, blitz, bullet, correspondence
     public var name: String { "\(self)".capitalized }
     /// From the time control when the game states one, else from the name of the event. Classical when nothing says otherwise.
@@ -48,7 +48,7 @@ public enum Speed: Int, CaseIterable, Sendable {
     }
 }
 
-public struct ReferenceFilter: Equatable, Sendable {
+public struct ReferenceFilter: Hashable, Codable, Sendable {
     /// `color` 0 either, 1 the player has White, 2 Black.
     public var player = "", color = 0, yearFrom = 0, yearTo = 0, eloMin = 0, speeds: Set<Speed> = []
     public init() {}
@@ -115,10 +115,11 @@ func plans(_ all: [(route: String, game: Int, node: Int, points: Double?)], game
     return out
 }
 
-public func openingReport(_ db: Database, _ p: Position, _ f: ReferenceFilter = .init(), cancelled: @escaping () -> Bool = { false }) -> OpeningReport? {
+public func openingReport(_ db: Database, _ p: Position, _ f: ReferenceFilter = .init(), in x: Positions? = nil, cancelled: @escaping () -> Bool = { false }) -> OpeningReport? {
     struct Hit { var i: Int, node: Int, h: Header, line: [Move], routes: [(text: String, black: Bool, node: Int)], keys: GameKeys, plies: Int }
-    let hits: [Hit] = parallel(db.count, cancelled: cancelled) { i in
-        let h = db.header(i)
+    let known = x?.find(p).map(\.game)
+    let hits: [Hit] = parallel(known?.count ?? db.count, cancelled: cancelled) { n in
+        let i = known?[n] ?? n, h = db.header(i)
         guard !h.isText, !h.isDeleted, f.matches(h), let g = try? db.game(i), let n = g.reaches(p) else { return nil }
         let m = g.mainline
         return Hit(i: i, node: n, h: h, line: m.drop { $0 <= n }.prefix(12).map { g.nodes[$0].move }, routes: routes(g, from: n, plies: 24), keys: g.keys(), plies: m.count)
@@ -180,14 +181,19 @@ public struct Novelty: Sendable {
 }
 
 /// Looks up where a game first left the earlier games of a database. Games without a date count as earlier only when this one has none either.
-public func novelty(_ g: Game, in db: Database, cancelled: @escaping () -> Bool = { false }) -> Novelty? {
+public func novelty(_ g: Game, in db: Database, index: Positions? = nil, cancelled: @escaping () -> Bool = { false }) -> Novelty? {
     let line = g.mainline; guard !line.isEmpty else { return nil }
     var spot: [Openings.Spot: Int] = [:], ply = 0
     g.walk { _, _, _, q in ply += 1; spot[Openings.Spot(q)] = ply; return ply < 80 }
     let moves = line.prefix(80).map { g.nodes[$0].move }, h = g.header, twin = sameGame(h)
-    let hits: [(i: Int, elo: Int, on: [Int])] = parallel(db.count, cancelled: cancelled) { i in
-        let x = db.header(i)
-        guard !x.isText, !x.isDeleted, h.date == 0 || x.date > 0 && x.date <= h.date, let o = try? db.game(i) else { return nil }
+    var seen: [Int: [Int]] = [:]
+    if let index { for n in Set(spot.values) { if cancelled() { return nil }; for x in index.find(g.position(at: line[n - 1])) where x.ply <= 90 { seen[x.game, default: []].append(n) } } }
+    let some = index == nil ? nil : Array(seen)
+    let hits: [(i: Int, elo: Int, on: [Int])] = parallel(some?.count ?? db.count, cancelled: cancelled) { n in
+        let i = some?[n].key ?? n, x = db.header(i)
+        guard !x.isText, !x.isDeleted, h.date == 0 || x.date > 0 && x.date <= h.date else { return nil }
+        if let some, !twin(x) { return (i, x.whiteElo + x.blackElo, some[n].value) }
+        guard let o = try? db.game(i) else { return nil }
         if twin(x), o.mainline.prefix(40).map({ o.nodes[$0].move }) == Array(moves.prefix(40)) { return nil }   // the game itself
         var on: [Int] = [], k = 0
         o.walk { _, _, _, q in k += 1; if let p = spot[Openings.Spot(q)] { on.append(p) }; return k < 90 }

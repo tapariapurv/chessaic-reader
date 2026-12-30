@@ -82,11 +82,14 @@ public func search(_ db: Database, _ q: Query, cancelled: @escaping () -> Bool =
 }
 
 /// Moves played from `p` in the main lines of a database, and the games that reached it.
-public func reference(_ db: Database, _ p: Position, _ f: ReferenceFilter = .init(), cancelled: @escaping () -> Bool = { false }) -> (moves: [BookMove], games: [Int]) {
-    let hits: [(Int, Move, Header)] = parallel(db.count, cancelled: cancelled) { i in
-        let h = db.header(i)
-        guard !h.isText, !h.isDeleted, f.matches(h), let g = try? db.game(i), let n = g.reaches(p) else { return nil }
-        return (i, g.next(n).map { g.nodes[$0].move } ?? .null, h)
+public func reference(_ db: Database, _ p: Position, _ f: ReferenceFilter = .init(), in x: Positions? = nil, cancelled: @escaping () -> Bool = { false }) -> (moves: [BookMove], games: [Int]) {
+    let known = x?.find(p)
+    let hits: [(Int, Move, Header)] = parallel(known?.count ?? db.count, cancelled: cancelled) { n in
+        let i = known?[n].game ?? n, h = db.header(i)
+        guard !h.isText, !h.isDeleted, f.matches(h) else { return nil }
+        if let known { return (i, known[n].move, h) }
+        guard let g = try? db.game(i), let at = g.reaches(p) else { return nil }
+        return (i, g.next(at).map { g.nodes[$0].move } ?? .null, h)
     }
     return (tally(hits, p), hits.map(\.0))
 }

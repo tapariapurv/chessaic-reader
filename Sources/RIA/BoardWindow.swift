@@ -195,7 +195,7 @@ private struct BoardBody: View {
             switch w.tab {
             case "Openings Book": BookPanel(session: s)
             case "Online": OnlinePanel(session: s)
-            case "Reference": if let m = w.model ?? s.database { ReferencePanel(session: s, model: m) { Go.board(m.id, $0) } } else { empty("Open a game from a database to see its reference games.") }
+            case "Reference": if let m = w.model ?? s.database { ReferencePanel(w: w, own: m) } else { ReferencePanel(w: w, own: nil) }
             case "Review": ReviewPanel(session: s)
             case "Table": heading; Sheet(s: s, written: false)
             case "Score sheet": heading; Sheet(s: s, written: true)

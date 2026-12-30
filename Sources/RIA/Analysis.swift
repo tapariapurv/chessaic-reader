@@ -5,6 +5,24 @@ import UniformTypeIdentifiers
 /// Playing strengths; only Stockfish knows "Skill Level", others play at full strength.
 let levels: [(name: String, skill: Int)] = [("Beginner", 0), ("Casual", 4), ("Club Player", 9), ("Master", 15), ("Full Strength", 20)]
 
+/// The engine's view of every position of a line; nil when stopped.
+@MainActor func verdicts(_ start: Position, _ moves: [Move], _ e: Engine, ms: Int, _ step: (Double) -> Bool = { _ in true }) async throws -> [MoveVerdict]? {
+    var v: [MoveVerdict] = [], p = start
+    for i in 0...moves.count {
+        if p.legalMoves().isEmpty { v.append(MoveVerdict(over: p)) } else {
+            let r = await e.think(p, ms: ms)
+            if Task.isCancelled { return nil }
+            guard let m = r.move else { throw CBError(e.problem ?? "The engine gave no answer.") }
+            // Without a score nothing can be said about this move.
+            guard let l = r.line else { throw CBError("The engine gave no evaluation.") }
+            v.append(MoveVerdict(cp: l.cp, mate: l.mate, chance: l.white, depth: l.depth, best: l.pv.isEmpty ? [m] : l.pv))
+        }
+        if !step(Double(i + 1) / Double(moves.count + 1)) { return nil }
+        if i < moves.count { p.apply(moves[i]) }
+    }
+    return v
+}
+
 extension Session {
     // MARK: Full analysis
     func reviewGame(ms: Int = 300) { owner?.tab = "Review"; analyseGame(ms: ms, review: true) }
@@ -16,19 +34,8 @@ extension Session {
         analysis = 0
         analyst = Task { [weak self] in
             defer { e.stop(); self?.analysis = nil; self?.analyst = nil }
-            var v: [MoveVerdict] = [], p = start
-            for i in 0...moves.count {
-                if p.legalMoves().isEmpty { v.append(MoveVerdict(over: p)) } else {
-                    let r = await e.think(p, ms: ms)
-                    if Task.isCancelled || self == nil { return }
-                    guard let m = r.move else { Library.shared.error = e.problem ?? "The engine gave no answer."; return }
-                    // Without a score nothing can be said about this move.
-                    guard let l = r.line else { Library.shared.error = "The engine gave no evaluation."; return }
-                    v.append(MoveVerdict(cp: l.cp, mate: l.mate, chance: l.white, depth: l.depth, best: l.pv.isEmpty ? [m] : l.pv))
-                }
-                self?.analysis = Double(i + 1) / Double(moves.count + 1)
-                if i < moves.count { p.apply(moves[i]) }
-            }
+            let v: [MoveVerdict]
+            do { guard let r = try await verdicts(start, moves, e, ms: ms, { self?.analysis = $0; return self != nil }) else { return }; v = r } catch { Library.shared.error = error.localizedDescription; return }
             guard let self, self.game.start == start, self.game.mainline.map({ self.game.nodes[$0].move }) == moves else { return }
             if review { var r: Review?; self.change { r = $0.review(v) }; self.review = r } else { self.change { $0.annotate(v) } }
             self.graph = true

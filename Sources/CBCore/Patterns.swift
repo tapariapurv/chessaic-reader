@@ -160,6 +160,8 @@ extension Game {
 public struct Material: Equatable, Sendable {
     public var a = [0, 1, -1, -1, -1, -1, -1], b = [0, 1, -1, -1, -1, -1, -1]
     public var plies = 4, oppositeBishops = false
+    /// As it was typed.
+    public private(set) var text = ""
     public init() {}
     /// "R v B+P": pieces that are not named are not there; pawns may be left open with a star.
     public init?(_ text: String) {
@@ -175,7 +177,7 @@ public struct Material: Equatable, Sendable {
             return c
         }
         guard let x = side(sides[0]), let y = side(sides[1]) else { return nil }
-        a = x; b = y
+        a = x; b = y; self.text = text
     }
     public var isOpen: Bool { a[2...].allSatisfy { $0 < 0 } && b[2...].allSatisfy { $0 < 0 } && !oppositeBishops }
     func fits(_ p: Position) -> Bool {
@@ -205,6 +207,8 @@ public struct Manoeuvre: Equatable, Sendable {
     public var side = 0
     /// The whole route within this many moves of the player.
     public var within = 15
+    /// As it was typed.
+    public let text: String
     public init?(_ text: String) {
         var t = text.filter { !" +#!".contains($0) }.map { $0 == "–" || $0 == ">" ? "-" : $0 }
         guard let c = t.first else { return nil }
@@ -218,7 +222,7 @@ public struct Manoeuvre: Equatable, Sendable {
             l.append(s)
         }
         guard !l.isEmpty else { return nil }
-        steps = l.count == 1 ? [Step()] + l : l
+        steps = l.count == 1 ? [Step()] + l : l; self.text = text
     }
     /// The node that completes the route.
     public func find(_ g: Game) -> Int? {
@@ -277,7 +281,7 @@ public struct Likeness: Sendable {
     }
 }
 
-public struct Similar: Sendable { public let game: Int, node: Int, score: Double, flipped: Bool, position: Position }
+public struct Similar: Identifiable, Sendable { public var id: Int { game }; public let game: Int, node: Int, score: Double, flipped: Bool, position: Position }
 
 /// The most similar moment of every main line, best first. Endgames must have the same pieces.
 public func similar(_ db: Database, _ p: Position, least: Double = 0.7, limit: Int = 300, cancelled: @escaping () -> Bool = { false }) -> [Similar] {

@@ -66,12 +66,18 @@ struct GameList: NSViewRepresentable {
                 let i = NSMenuItem(title: "Copy to Database", action: nil, keyEquivalent: ""), sub = NSMenu(); i.submenu = sub; m.addItem(i)
                 for u in other { let x = NSMenuItem(title: u.deletingPathExtension().lastPathComponent, action: #selector(copyOver), keyEquivalent: ""); x.target = self; x.representedObject = u; sub.addItem(x) }
             }
-            add("Export PGN…", #selector(export))
+            add("Export PGN…", #selector(export)); m.addItem(.separator())
+            if picked.count > 1 { add("Merge into One Game", #selector(merge)) }
+            if picked.count == 1, let h = model?.db.header(picked[0]), !h.isText {
+                for n in [h.white, h.black] where !n.isEmpty { let i = NSMenuItem(title: "Report on \(n)", action: #selector(player), keyEquivalent: ""); i.target = self; i.representedObject = n; m.addItem(i) }
+            }
             if model?.db is PGNDatabase { m.addItem(.separator()); add("Delete…", #selector(remove)) }
         }
         private func games() -> [Game] { guard let db = model?.db else { return [] }; return picked.compactMap { try? db.game($0) } }
         private func add(to u: URL) { Library.shared.copy(games(), to: u) }
         @objc private func copyOver(_ i: NSMenuItem) { if let u = i.representedObject as? URL { add(to: u) } }
+        @objc private func merge() { if let g = Game.merged(games()) { Go.board(g) } else { Library.shared.error = "These games start from different positions." } }
+        @objc private func player(_ i: NSMenuItem) { if let u = model?.id, let n = i.representedObject as? String { Go.report(.player(db: u, name: n)) } }
         @objc private func openPicked() { if let i = picked.first { open(i) } }
         @objc private func clip() { add(to: Library.clip) }
         @objc private func mine() { add(to: Library.myGames) }
@@ -84,7 +90,7 @@ struct GameList: NSViewRepresentable {
             a.informativeText = "They are removed from “\(p.name)”. You can’t undo this."
             a.addButton(withTitle: "Delete").hasDestructiveAction = true; a.addButton(withTitle: "Cancel")
             guard a.runModal() == .alertFirstButtonReturn else { return }
-            do { for i in l.sorted(by: >) { try p.delete(i) } } catch { Library.shared.error = error.localizedDescription }
+            do { try p.delete(Set(l)) } catch { Library.shared.error = error.localizedDescription }
             model?.reload()
         }
     }
