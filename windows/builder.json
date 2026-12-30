@@ -1,0 +1,68 @@
+{
+ "appId": "app.chessaic.reader",
+ "productName": "ChessAic Reader",
+ "electronVersion": "45.8.3",
+ "npmRebuild": false,
+ "asar": false,
+ "directories": {
+  "output": "../build/out",
+  "buildResources": "../bundle"
+ },
+ "electronLanguages": [
+  "en-US"
+ ],
+ "extraResources": [
+  {
+   "from": "../bundle",
+   "to": "."
+  },
+  {
+   "from": "../../Resources/openings.tsv",
+   "to": "openings.tsv"
+  },
+  {
+   "from": "../../Resources/syzygy.tsv",
+   "to": "syzygy.tsv"
+  },
+  {
+   "from": "../../THIRD_PARTY_NOTICES.md",
+   "to": "THIRD_PARTY_NOTICES.md"
+  }
+ ],
+ "fileAssociations": [
+  {
+   "ext": "cbh",
+   "name": "ChessBase database"
+  },
+  {
+   "ext": "cbf",
+   "name": "ChessBase database"
+  },
+  {
+   "ext": "cbv",
+   "name": "ChessBase archive"
+  },
+  {
+   "ext": "cbz",
+   "name": "ChessBase archive"
+  },
+  {
+   "ext": "ctg",
+   "name": "ChessBase openings book"
+  },
+  {
+   "ext": "pgn",
+   "name": "Chess games"
+  }
+ ],
+ "win": {
+  "target": "nsis",
+  "icon": "../bundle/icon.png"
+ },
+ "nsis": {
+  "oneClick": true,
+  "perMachine": false,
+  "artifactName": "ChessAic-Reader-${version}-Setup.exe",
+  "deleteAppDataOnUninstall": false
+ }
+}

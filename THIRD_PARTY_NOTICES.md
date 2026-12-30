@@ -44,13 +44,19 @@ THIS SOFTWARE IS PROVIDED BY THE AUTHOR "AS IS" AND ANY EXPRESS OR IMPLIED WARRA
 
 ## Chess engines
 
-No engine is part of this app. Get Engines downloads them from their authors' own release pages, under their own licences:
+No engine is part of the Mac app. The Windows app comes with the unchanged Stockfish 19 program, a separate program under GPL-3.0; its licence text lies beside it and its source code is at https://github.com/official-stockfish/Stockfish/tree/sf_19. Get Engines downloads them from their authors' own release pages, under their own licences:
 
 - Stockfish, GPL-3.0: https://github.com/official-stockfish/Stockfish
 - Reckless, AGPL-3.0: https://github.com/codedeliveryservice/Reckless
 - PlentyChess, GPL-3.0: https://github.com/Yoshie2000/PlentyChess
 - Viridithas, AGPL-3.0: https://github.com/cosmobobak/viridithas
 - Stormphrax, GPL-3.0: https://github.com/Ciekce/Stormphrax
+
+## Parts of the Windows app
+
+- Electron, MIT, with Chromium and Node.js: https://github.com/electron/electron. Its licences are in LICENSE.electron.txt and LICENSES.chromium.html in the app's folder.
+- FFmpeg 8.1, LGPL-3.0, as unchanged separate programs and libraries built by https://github.com/BtbN/FFmpeg-Builds; source code at https://github.com/FFmpeg/FFmpeg/tree/release/8.1.
+- The Swift runtime and Foundation, Apache-2.0 with runtime library exception: https://github.com/swiftlang.
 
 ## Online data
 
