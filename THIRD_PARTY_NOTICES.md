@@ -62,6 +62,8 @@ No engine is part of the Mac app. The Windows app comes with the unchanged Stock
 
 The opening explorer, cloud evaluations, tablebases and Lichess games come from lichess.org. Chess.com games come from Chess.com's public data service. This app is not made or endorsed by either.
 
+Cloud analysis also comes from the Chess Cloud Database, chessdb.cn. Tournament games come from The Week in Chess by Mark Crowther, theweekinchess.com. Lumbra's Gigabase, lumbrasgigabase.com, is downloaded by the user under CC BY-NC 4.0. Ratings and rating history come from FIDE, ratings.fide.com. Player photos come from Wikimedia Commons, found through Wikidata, and are shown with their author and licence. None of these is included in the app, and none of them made or endorses it.
+
 ## Opening names
 
 `openings.tsv` comes from the lichess-org/chess-openings project, which puts it in the public domain (CC0 1.0).

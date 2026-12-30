@@ -244,7 +244,7 @@ function shareGames() {
 function cloudSoon(ms = 4000) { clearTimeout(cloudTimer); if (settings.cloud) cloudTimer = setTimeout(() => shareGames().then(() => cloudSoon(settings.cloud?.kind === 'server' ? 300000 : 60000)), ms) }
 const cloudState = () => ({ places: cloud.places(), now: settings.cloud ? { kind: settings.cloud.kind, name: settings.cloud.name } : null, device: device(), ...cloudSaid })
 
-const HOSTS = ['explorer.lichess.org', 'lichess.org', 'api.chess.com', 'www.chessdb.cn']
+const HOSTS = ['explorer.lichess.org', 'lichess.org', 'api.chess.com', 'www.chessdb.cn', 'tablebase.lichess.ovh']
 // MARK: The Online Database
 
 const online = require('./online'), onlineFile = () => library('Online Database.chessaic')

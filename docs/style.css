@@ -50,7 +50,7 @@ dd{max-width:26em}
 .term h3{font-weight:600;font-size:1.25rem;letter-spacing:-.02em}
 .term p{margin:.35rem 0 1.6rem}
 .term p:last-child{margin-bottom:0}
-.get .cta{margin-top:2rem}
+.two{display:flex;flex-wrap:wrap;gap:.75rem;margin:2rem 0 1rem}
 code{font:400 .94em ui-monospace,Menlo,monospace}
 footer{display:flex;justify-content:space-between;gap:1.5rem 4rem;padding-block:3rem;margin-top:clamp(6rem,10vw,9rem);font-size:1rem}
 footer a{white-space:nowrap}
@@ -71,3 +71,20 @@ footer a{white-space:nowrap}
 /* On a phone, show the left part of the window at a readable size. */
 @media (max-width:560px){.shot{aspect-ratio:1/1.05;object-fit:cover;object-position:0 0;border-radius:14px}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition-duration:.01ms!important}}
+
+.guide{max-width:46rem;padding-top:clamp(2rem,5vw,4rem)}
+.guide h1{font-size:clamp(2.1rem,5vw,3.6rem);line-height:1.05}
+.guide h1+p{font-size:1.25rem;margin:1.4rem 0 0}
+.guide h2{font-size:clamp(1.5rem,2.6vw,2rem);line-height:1.15;margin:3.6rem 0 1rem}
+.guide p+p{margin-top:.9rem}
+.guide ol,.guide ul{padding-left:1.5rem;margin-top:1rem}
+.guide li{margin:.75rem 0;padding-left:.4rem;max-width:36em}
+.guide li::marker{color:var(--brass);font-weight:600}
+.guide pre{background:#061a14;border-radius:12px;padding:1rem 1.25rem;margin:.8rem 0;overflow-x:auto}
+.guide .list{list-style:none;padding:0;margin-top:2.5rem;display:grid;gap:.75rem}
+.guide .list li{margin:0;padding:0;max-width:none}
+.guide .list a{display:block;background:var(--raise);border-radius:var(--r);padding:1.25rem 1.5rem;text-decoration:none;transition:background-color .16s}
+.guide .list b{display:block;font-weight:600;font-size:1.25rem}
+@media (hover:hover) and (pointer:fine){.guide .list a:hover{background:#1f5746}}
+.guide ol+p,.guide ul+p{margin-top:1.4rem}
+#online .shot{border-radius:var(--r)}

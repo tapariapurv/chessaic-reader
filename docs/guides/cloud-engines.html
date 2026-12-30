@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Use the engine of another computer · ChessAic Reader</title>
+<meta name="description" content="Let a fast computer at home, or one you rent, do the thinking while you sit at a small laptop.">
+<meta name="theme-color" content="#0b2c22">
+<link rel="icon" href="../icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="wrap"><a class="brand" href="../"><img src="../icon.png" alt="">ChessAic Reader</a><span class="links"><a href="./">All guides</a></span></nav>
+<main class="wrap"><article class="guide">
+<h1>Use the engine of another computer</h1>
+<p>Let a fast computer at home, or one you rent, do the thinking while you sit at a small laptop.</p>
+<h2>Two computers in the same home</h2><p>Do steps 1 to 3 on the fast computer, and the rest on the one you study on.</p><ol><li>Open <b>Engine Management</b>. On Windows it is in the Home ribbon. On a Mac, open a board and look in the Analysis ribbon.</li><li>Choose <b>Lend This Engine</b> (on a Mac, <b>Lend This Mac’s Engine</b>) and switch it on.</li><li>Press <b>Copy Code</b> beside “From your home network”, and send the code to your other computer, for example in an email to yourself.</li><li>On the other computer, open <b>Engine Management</b> and choose <b>On Another Computer</b> (on a Mac, <b>Connect</b>).</li><li>Paste the code and press <b>Connect</b>. That is all. The engine is used in every board from now on.</li></ol><p>If Windows or macOS asks whether ChessAic Reader may use the network, say <b>Allow</b>. The fast computer has to stay on and awake, with ChessAic Reader open.</p><h2>From anywhere, with Tailscale</h2><p>Tailscale is a separate service that joins your own computers into one private network. Its personal plan is free. You need it only when the two computers are in different places.</p><ol><li>On both computers, install Tailscale from <a href="https://tailscale.com/download">tailscale.com/download</a>.</li><li>Sign in on both with the <b>same</b> account.</li><li>On the fast computer, open <b>Lend This Engine</b> again. There is now a second code, “From anywhere, with Tailscale”.</li><li>Copy that code and connect with it on the other computer, as above.</li></ol><h2>A rented server</h2><p>For people who already have a Linux server. The app signs in with SSH, using a key instead of a password.</p><ol><li>Install an engine on the server. On Ubuntu or Debian: <pre><code>sudo apt install stockfish</code></pre></li><li>On your own computer, make a key if you have none: <pre><code>ssh-keygen -t ed25519</code></pre></li><li>Copy the key to the server. On a Mac: <pre><code>ssh-copy-id anna@203.0.113.7</code></pre> On Windows, in PowerShell: <pre><code>type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh anna@203.0.113.7 "mkdir -p ~/.ssh; cat >> ~/.ssh/authorized_keys"</code></pre></li><li>Sign in once by hand, to check that no password is asked for: <pre><code>ssh anna@203.0.113.7</code></pre></li><li>In <b>Engine Management</b>, choose <b>On Another Computer</b> (on a Mac, <b>Connect</b>), then <b>SSH</b>. Enter the same name and address. As the engine, enter <code>/usr/games/stockfish</code>.</li></ol><h2>If it does not connect</h2><ul><li>Is the other computer awake, with ChessAic Reader open and lending switched on?</li><li>Did you copy the whole code? It starts with <code>ws://</code> and has a <code>#</code> in the middle.</li><li>Are both computers on the same Wi-Fi? Guest networks often keep computers apart. Tailscale solves that too.</li></ul><p>Only someone with the code can connect, and only to analyse chess positions. Treat it like a password. If you use the home network code, stay on a network that you trust.</p>
+</article></main>
+<footer class="wrap"><a href="./">All guides</a><a href="https://github.com/tapariapurv/chessaic-reader/issues">Something not working? Tell us</a></footer>
+</body>
+</html>

@@ -115,8 +115,14 @@ async function gameWindow(arg) {
   const room = () => { engines.hidden = splitE.hidden = !X.kib.length }
   const toggleEngine = () => X.kib.length ? [...X.kib].forEach(X.dismiss) : X.kibitzer()
   const threat = async () => { if (!X.kib.length) await X.kibitzer(); const k = X.kib[0]; k.threat = !k.threat; k.run(); ribbon() }
+  async function online7(fen) {   // up to 7 pieces, from Lichess, when the tables on this PC do not have the position
+    try {
+      const t = JSON.parse(await A.fetch('https://tablebase.lichess.ovh/standard', { fen })), v = c => /^(maybe-|syzygy-)?win$/.test(c) ? 1 : /^(maybe-|syzygy-)?loss$/.test(c) ? -1 : 0
+      return t.moves.length && t.category !== 'unknown' ? { result: v(t.category), moves: t.moves.map(m => ({ u: m.uci, s: m.san, result: -v(m.category), distance: Math.abs(m.dtz || 0) })) } : {}
+    } catch { return {} }
+  }
   async function table5() {   // the endgame tables, when few pieces are left
-    const fen = X.fen(), few = readFEN(fen).filter(Boolean).length <= 7; if (!few || X.train || X.match || X.calc) return tb.hidden = true; const r = await core('tablebase', { fen }); if (X.fen() !== fen) return
+    const fen = X.fen(), few = readFEN(fen).filter(Boolean).length <= 7; if (!few || X.train || X.match || X.calc) return tb.hidden = true; let r = await core('tablebase', { fen }); if (!r.moves) r = await online7(fen); if (X.fen() !== fen) return
     tb.hidden = !r.moves; if (r.moves) tb.replaceChildren(h('b', r.result ? ((r.result > 0) === (X.fen().split(' ')[1] === 'w') ? 'White wins' : 'Black wins') : 'Draw'), h('span.dim', '  Endgame tables'), h('div.chips', { style: 'margin-top:5px' }, r.moves.slice(0, 12).map(m => h('button.chip', { title: { 1: 'Wins', 0: 'Draws', '-1': 'Loses' }[m.result], style: `color:${HUE[{ 1: 'g', 0: 'b', '-1': 'r' }[m.result]]}`, onclick: () => attempt(() => X.play(m.u)) }, m.result && m.distance ? `${fig(m.s)}  ${m.distance}` : fig(m.s)))))
   }
   function status() { const x = X.st; stat.replaceChildren(h('span', X.opening), h('span.push', x.db ? `${x.db.split(/[\\/]/).pop().replace(/\.\w+$/, '')}${X.count ? `, ${num(X.at + 1)} of ${num(X.count)}` : ''}` : 'Not saved yet'), x.edited ? h('span', 'Edited') : '') }

@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ChessAic Reader: your chess library, native on the Mac</title>
-<meta name="description" content="A native Mac reader for ChessBase databases, trainers and discs. No Windows needed.">
+<title>ChessAic Reader: your chess library on Mac and Windows</title>
+<meta name="description" content="A free reader for ChessBase databases, trainers and discs, with engines, a games database and a player encyclopedia. For Mac and Windows.">
 <meta name="theme-color" content="#0b2c22">
-<meta property="og:title" content="ChessAic Reader"><meta property="og:description" content="Your chess library, at home on the Mac."><meta property="og:image" content="https://tapariapurv.github.io/chessaic-reader/app.jpg">
+<meta property="og:title" content="ChessAic Reader"><meta property="og:description" content="Your chess library, on Mac and Windows."><meta property="og:image" content="https://tapariapurv.github.io/chessaic-reader/app.jpg">
 <link rel="icon" href="icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&display=swap">
@@ -15,15 +15,15 @@
 <body>
 <nav class="wrap">
   <a class="brand" href="#top"><img src="icon.png" alt="">ChessAic Reader</a>
-  <span class="links"><a href="#files">Files</a><a href="#boards">Boards</a><a href="https://github.com/tapariapurv/chessaic-reader">GitHub</a></span>
+  <span class="links"><a href="#files">Files</a><a href="#boards">Boards</a><a href="guides/">Guides</a><a href="https://github.com/tapariapurv/chessaic-reader">GitHub</a></span>
   <a class="cta small" href="#get">Get the app</a>
 </nav>
 
 <header class="wrap" id="top">
-  <h1>Your chess library, at&nbsp;home on the Mac.</h1>
+  <h1>Your chess library, on&nbsp;Mac and Windows.</h1>
   <div class="pitch">
-    <p>Open ChessBase databases, install trainers from an EXE or a disc, and play through every game. No Windows needed.</p>
-    <div><a class="cta" href="#get">Get ChessAic Reader</a><small>Apple silicon, macOS 26 or later</small></div>
+    <p>Open ChessBase databases, install trainers from an EXE or a disc, and play through every game. Free, with no account.</p>
+    <div><a class="cta" href="#get">Get ChessAic Reader</a><small>For Mac and Windows</small></div>
   </div>
   <img class="shot" src="board.webp" width="2000" height="1281" alt="ChessAic Reader showing Byrne against Fischer, 1956: the board on the left, annotated notation on the right">
 </header>
@@ -37,7 +37,20 @@
   <dl>
     <div><dt>Videos convert once</dt><dd>Old Windows Media lessons are converted the first time and kept. After that they simply play.</dd></div>
     <div><dt>Write your own notes</dt><dd>Enter moves and variations, add comments, colour squares, draw arrows, and save.</dd></div>
-    <div><dt>Bring an engine</dt><dd>Add any Mac UCI engine, such as Stockfish, and it analyses beside the board.</dd></div>
+    <div><dt>Engines in one click</dt><dd>Stockfish and other free engines install from inside the app and analyse beside the board.</dd></div>
+  </dl>
+</section>
+
+<section class="wrap" id="online">
+  <div class="split">
+    <h2>Prepare for anyone.</h2>
+    <p>Look up any of 800,000 rated players: ratings, history, openings and results. Then get a board that shows only the moves they play.</p>
+  </div>
+  <img class="shot" src="player.webp" width="1800" height="1300" loading="lazy" alt="The Player Encyclopedia with the rating list on the left and Magnus Carlsen's ratings and rating graph on the right">
+  <dl>
+    <div><dt>A million games, free</dt><dd>Download recent tournament games and get the new ones every week. <a href="guides/online-database.html">How it works</a></dd></div>
+    <div><dt>The same on every computer</dt><dd>Keep your games together with iCloud, OneDrive, Google Drive, Dropbox or your own server. <a href="guides/cloud-games.html">Set it up</a></dd></div>
+    <div><dt>Borrow a faster engine</dt><dd>Study on a small laptop while your big computer does the thinking. <a href="guides/cloud-engines.html">Connect them</a></dd></div>
   </dl>
 </section>
 
@@ -54,11 +67,13 @@
 
 <section class="get wrap" id="get">
   <div><h2>Get it running.</h2>
-  <p>Download the disk image, open it, and drag ChessAic Reader into Applications.</p>
-  <a class="cta" href="https://github.com/tapariapurv/chessaic-reader/releases/latest/download/ChessAic-Reader.dmg">Download for Mac</a></div>
-  <div class="term"><h3>The first time you open it</h3>
+  <p>On a Mac, open the disk image and drag the app into Applications. On Windows, run the installer.</p>
+  <div class="two"><a class="cta" href="https://github.com/tapariapurv/chessaic-reader/releases/latest/download/ChessAic-Reader.dmg">Download for Mac</a><a class="cta" href="https://github.com/tapariapurv/chessaic-reader/releases/latest/download/ChessAic-Reader-Setup.exe">Download for Windows</a></div><small>Apple silicon with macOS 26, or 64-bit Windows 10 or 11</small></div>
+  <div class="term"><h3>The first time on a Mac</h3>
   <p>macOS will say it can't check the app, because it isn't notarized by Apple. Click Done, open System Settings, choose Privacy &amp; Security, scroll down and click Open Anyway.</p>
-  <h3>For Windows Media videos</h3>
+  <h3>The first time on Windows</h3>
+  <p>Windows may say it protected your PC, because the app isn't signed. Click More info, then Run anyway.</p>
+  <h3>Windows Media videos on a Mac</h3>
   <p>Install FFmpeg with Homebrew: <code>brew install ffmpeg</code></p>
   <h3>Prefer to build it yourself?</h3>
   <p>The steps are in the <a href="https://github.com/tapariapurv/chessaic-reader#readme">README on GitHub</a>.</p></div>
