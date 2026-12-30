@@ -47,9 +47,25 @@ SOFTWARE.
 
 #ifndef _WIN32
 #include <fcntl.h>
-#include <pthread.h>
+#ifdef __wasi__
+#include <stdlib.h>
 #include <unistd.h>
+#define PROT_READ 0
+#define MAP_SHARED 0
+#define MAP_FAILED ((void *)-1)
+/* WASI has no memory mapping: read the table instead. */
+static void *mmap(void *a, size_t n, int p, int f, int fd, long o) {
+  char *d = malloc(n); size_t k = 0; ssize_t r;
+  while (d && k < n && (r = pread(fd, d + k, n - k, k)) > 0) k += r;
+  if (d && k < n) { free(d); d = NULL; }
+  return d ? d : MAP_FAILED;
+}
+static int munmap(void *a, size_t n) { free(a); return 0; }
+#else
+#include <pthread.h>
 #include <sys/mman.h>
+#endif
+#include <unistd.h>
 #include <sys/stat.h>
 #define SEP_CHAR ':'
 #define FD int

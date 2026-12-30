@@ -148,6 +148,17 @@
 #define __BSWAP_DEFINED         1
 #endif
 
+#if defined(__wasi__)
+#include <endian.h>
+#undef _BYTE_ORDER
+#define _BYTE_ORDER             1234
+#undef _LITTLE_ENDIAN
+#define _LITTLE_ENDIAN          1234
+#undef _BIG_ENDIAN
+#define _BIG_ENDIAN             4321
+#define __ENDIAN_DEFINED        1
+#endif
+
 /* Unknown */
 #if !__ENDIAN_DEFINED
 #error Could not determine CPU byte order

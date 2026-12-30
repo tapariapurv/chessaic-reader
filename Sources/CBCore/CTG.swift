@@ -79,9 +79,9 @@ public final class CTGBook {
         var state = 0, sum: UInt32 = 0
         for b in key { for n in [Int(b & 15), Int(b >> 4)] { state = (state + (15 - n) * 4 + 1) & 63; sum &+= BookTables.hash[state] } }
         for b in 0..<31 {
-            let mask = 1 << b - 1, slot = Int(sum) & mask + mask
+            let mask = 1 << b - 1, slot = Int(truncatingIfNeeded: sum) & mask + mask
             if slot < low { continue }
-            if slot < slotCount, case let raw = slots.be32(16 + slot * 4), raw != 0xffffffff, let e = search(pages.slice((raw + 1) * 4096, 4096), key) { return e }
+            if slot < slotCount, case let raw = slots.be32(16 + slot * 4), UInt32(truncatingIfNeeded: raw) != .max, let e = search(pages.slice((raw + 1) * 4096, 4096), key) { return e }
             if slot >= high { break }
         }
         return nil
