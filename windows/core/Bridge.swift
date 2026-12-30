@@ -502,6 +502,16 @@ nonisolated(unsafe) let ops: [String: (J) throws -> Any] = [
         default: throw CBError("This file is not one that can be installed.")
         }
     },
+    // one round of keeping `file` the same on several computers: dir/in holds the other computers' files, dir/out gets ours
+    "shareGames": { j in
+        let file = URL(fileURLWithPath: j.s("file")), dir = URL(fileURLWithPath: j.s("dir")), fm = FileManager.default, kind = j.s("kind")
+        let names = ((try? fm.contentsOfDirectory(atPath: dir.path + "/in")) ?? []).filter { SharedGames.kind(of: $0) == kind }.sorted()
+        if names.isEmpty && !fm.fileExists(atPath: file.path) { return false }
+        let r = try SharedGames.merge(file, state: dir.appendingPathComponent(kind + ".json"), others: names.compactMap { try? Data(contentsOf: dir.appendingPathComponent("in/" + $0)) },
+                                      remove: !docs.values.contains { $0.db == j.s("file") && $0.index != nil })
+        try r.share.write(to: dir.appendingPathComponent("out/" + j.s("name")))
+        return ["added": r.added, "removed": r.removed] as J
+    },
     "sync": { j in
         try Sync.events(for: URL(fileURLWithPath: j.s("path"))).map { e -> J in
             switch e.action {

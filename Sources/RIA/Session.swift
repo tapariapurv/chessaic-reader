@@ -4,6 +4,10 @@ import SwiftUI
 
 /// One game on a board: what is shown, where the user is, and everything that acts on it.
 @MainActor @Observable final class Session {
+    private static let all = NSHashTable<Session>.weakObjects()
+    init() { Self.all.add(self) }
+    /// True while a game of this file is on some board: its number must stay right.
+    static func open(_ u: URL) -> Bool { all.allObjects.contains { $0.index != nil && ($0.database?.db as? PGNDatabase)?.url == u } }
     private(set) var game = Game() { didSet { revision += 1 } }
     private(set) var revision = 0
     var node = 0 { didSet { if node != oldValue { moved() } } }

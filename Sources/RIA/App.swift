@@ -18,6 +18,7 @@ import UniformTypeIdentifiers
 }
 final class Delegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
+        Cloud.shared.start()
         if UserDefaults.standard.bool(forKey: "lend") { RemoteEngines.shared.lend(true) }
         UserDefaults.standard.register(defaults: ["figurines": true, "coordinates": true, "showLast": true, "textSize": 14.0, "multipv": 1, "folders": true])
         NSApp.setActivationPolicy(.regular)

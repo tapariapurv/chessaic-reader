@@ -17,6 +17,30 @@ public func selfTestTools() throws -> [String] {
     ok(ad.url.absoluteString == "ws://100.64.0.1:8717/" && ad.token == "abc" && (try? RemoteEngine.address("ws://example.com")) == nil, "remote engine: address")
     var bs = RemoteEngine(); bs.host = "-oProxyCommand=x"; ok((try? bs.sshArguments()) == nil, "remote engine: ssh address")
 
+    // My Games on two computers
+    do {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("shared-\(UUID().uuidString)"); defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        func g(_ n: String) -> String { "[White \"\(n)\"]\n[Black \"B\"]\n\n1. e4 e5 {\(n)} *\n\n" }
+        var clock = 1000.0, shared: [String: Data] = [:]
+        func file(_ d: String) -> URL { dir.appendingPathComponent(d + ".pgn") }
+        func put(_ d: String, _ l: [String]) throws { try Data(l.map(g).joined().utf8).write(to: file(d)) }
+        func names(_ d: String) throws -> String { let p = try PGNDatabase(file(d)); return (0..<p.count).map { p.header($0).white }.joined() }
+        func sync(_ d: String, remove: Bool = true) throws { clock += 1; shared[d] = try SharedGames.merge(file(d), state: dir.appendingPathComponent(d + ".json"), others: shared.filter { $0.key != d }.map(\.value), remove: remove, now: clock).share }
+        try put("a", ["1", "2"]); try put("b", ["3"]); try sync("a"); try sync("b"); try sync("a")
+        ok(try names("a") == "123" && names("b") == "312", "shared games: both get all")
+        try put("a", ["1", "x", "3"]); try put("b", ["3", "1", "y"])   // the same game edited on both
+        try sync("a"); try sync("b"); try sync("a")
+        ok(try names("a") == "1x3y" && names("b") == "31yx", "shared games: both edits stay, the old game goes")
+        try put("a", ["1", "z", "3", "y"]); try sync("a"); try sync("b", remove: false)
+        ok(try names("b") == "31yxz", "shared games: nothing moves while a game is open")
+        try sync("b"); try sync("a"); ok(try names("b") == "31yz" && names("a") == "1z3y", "shared games: edited again, no stale copy")
+        try put("a", []); try sync("a"); ok(try names("a") == "31yz", "shared games: an emptied file comes back")
+        let whole = shared["b"]!; shared["b"] = whole.dropLast(9); try put("b", ["3"]); try sync("a"); ok(try names("a") == "31yz", "shared games: a half-copied file is ignored")
+        try sync("b"); try sync("a"); ok(try names("a") == "3" && names("b") == "3", "shared games: removing works")
+        try put("a", ["3", "1"]); try sync("a"); try sync("b"); ok(try names("b") == "31", "shared games: a removed game can return")
+    }
+
     // Themes
     let opera = g("1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0", h("Morphy, Paul", "Duke", "1-0", 1858))
     let k = opera.keys()

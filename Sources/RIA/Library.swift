@@ -57,6 +57,7 @@ import SwiftUI
         do { let m = DatabaseModel(try openDatabase(url)); opened[url] = m; return m }
         catch { self.error = error.localizedDescription; return nil }
     }
+    func reread(_ u: URL) { if let m = opened[u], let p = m.db as? PGNDatabase { try? p.reread(); m.reload() } }
     func isInstalled(_ u: URL) -> Bool { u.path.hasPrefix(Self.installed.path) }
 
     /// Opens a file where it is, without copying it.

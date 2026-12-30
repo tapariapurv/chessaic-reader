@@ -62,6 +62,7 @@ struct DatabaseWindow: View {
     @State private var page = 0.62
     @State private var preview = Session()
     @State private var online = false
+    @State private var cloud = false
     @AppStorage("icons") private var icons = "Big Icons"
     @AppStorage("listSize") private var size = 13.0
     @AppStorage("appearance") private var appearance = ""
@@ -95,6 +96,7 @@ struct DatabaseWindow: View {
             Button("Cancel", role: .cancel) { password = "" }
         }
         .sheet(isPresented: $online) { OnlineGamesSheet() }
+        .sheet(isPresented: $cloud) { CloudSheet() }
         .onAppear { fill(); if picked == nil { picked = files.first { Covers.image($0) != nil } ?? files.first } }
         .onChange(of: place) { fill(); picked = nil }
         .onChange(of: library.databases) { fill() }
@@ -111,7 +113,7 @@ struct DatabaseWindow: View {
     @ViewBuilder private var home: some View {
         Group_("Database") {
             Big(Act("Open", "folder.fill", .cbGold) { choose(install: false) })
-            Big(Act("New Database", "plus.square.fill", .cbGreen) { library.newDatabase() }); Big(Act("Online Games", "globe") { online = true })
+            Big(Act("New Database", "plus.square.fill", .cbGreen) { library.newDatabase() }); Big(Act("Online Games", "globe") { online = true }); Big(Act("Share Between Computers", "arrow.triangle.2.circlepath.icloud.fill") { cloud = true })
             Big(Act("Purchased Data", "bag.fill") { library.refresh(); place = .purchased; library.addFromWhisky() })
             Big(Act("Show Contents of DVD", "opticaldisc.fill", .cbGrey) { place = .folder(URL(fileURLWithPath: "/Volumes")) })
             Big(Act("Go Up One Level", "arrow.up.square.fill", .cbGreen, on: path != nil && path!.path != "/") { up() })

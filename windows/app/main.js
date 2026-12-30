@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, protocol, net, Menu, clipboard, nativeTheme } = require('electron')
+const { safeStorage, app, BrowserWindow, ipcMain, dialog, shell, protocol, net, Menu, clipboard, nativeTheme } = require('electron')
 const { Worker } = require('node:worker_threads'), { spawn } = require('node:child_process')
 const fs = require('node:fs'), fsp = fs.promises, path = require('node:path'), crypto = require('node:crypto')
 const { Readable } = require('node:stream'), engines = require('./engines'), remote = require('./remote')
@@ -55,7 +55,7 @@ async function core(w, j) {
   const long = LONG.has(j.op) && j.op !== 'merge' || j.op === 'groups' && /themes|endgames/.test(j.tab)
   const r = await (long ? heavy : live).call(j, long && j.op !== 'export' ? j.op + w.id : null, long ? (p, s) => send(w, 'progress', { op: j.op, p, s }) : null)
   const changed = WRITES[j.op] ? j[WRITES[j.op]] : j.op === 'save' ? r.db : null
-  if (changed) { for (const c of [live, heavy]) await c.call({ op: 'close', db: changed }); tell('changed', changed) }
+  if (changed) { for (const c of [live, heavy]) await c.call({ op: 'close', db: changed }); tell('changed', changed); cloudSoon() }
   return r
 }
 
@@ -216,10 +216,42 @@ function serve(req) {   // with ranges, so that jumping in a video works
 
 // MARK: What the screens can ask for
 
+// MARK: My Games on several computers
+
+const cloud = require('./cloud'); let cloudBusy = null, cloudTimer = null, cloudSaid = { at: 0, error: '' }
+function device() { if (!settings.device) set('device', (require('os').hostname().replace(/\.local$|[^\w -]/g, '').slice(0, 24) || 'PC') + '-' + require('crypto').randomBytes(3).toString('hex')); return settings.device }
+function cloudPlace(c = settings.cloud) {
+  if (c.kind === 'folder') return cloud.folder(c.path)
+  let password = ''; try { password = safeStorage.decryptString(Buffer.from(c.secret, 'base64')) } catch { fail('Enter the password of your server again.') }
+  return cloud.server({ url: c.url, user: c.user, password })
+}
+function shareGames() {
+  if (!settings.cloud) return Promise.resolve()
+  return cloudBusy ||= (async () => {
+    const file = k => k === 'My Games' ? myGames() : library(k + '.pgn')
+    try {
+      await cloud.round(cloudPlace(), data('Shared Games'), device(), async (kind, name) => {
+        const r = await live.call({ op: 'shareGames', kind, name, file: file(kind), dir: data('Shared Games') })
+        if (r && r.added + r.removed) { for (const c of [live, heavy]) await c.call({ op: 'close', db: file(kind) }); tell('changed', file(kind)); tell('library') }
+        return r
+      }); cloudSaid = { at: Date.now(), error: '' }
+    } catch (e) { cloudSaid.error = e.message }
+    cloudBusy = null; tell('cloud', cloudSaid)
+  })()
+}
+function cloudSoon(ms = 4000) { clearTimeout(cloudTimer); if (settings.cloud) cloudTimer = setTimeout(() => shareGames().then(() => cloudSoon(settings.cloud?.kind === 'server' ? 300000 : 60000)), ms) }
+const cloudState = () => ({ places: cloud.places(), now: settings.cloud ? { kind: settings.cloud.kind, name: settings.cloud.name } : null, device: device(), ...cloudSaid })
+
 const HOSTS = ['explorer.lichess.org', 'lichess.org', 'api.chess.com', 'www.chessdb.cn']
 const filters = { any: [{ name: 'Chess files', extensions: ['cbh', 'pgn', 'ctg', 'cbv', 'cbz', 'exe'] }], pgn: [{ name: 'PGN', extensions: ['pgn'] }], exe: [{ name: 'Chess engines', extensions: ['exe'] }], ctg: [{ name: 'Opening books', extensions: ['ctg'] }] }
 const calls = {
   core, settings: () => settings, set: (w, k, v) => set(k, v), openWindow: (w, k, a) => { openWindow(k, a) }, cancel: (w, op) => { live.cancel(op + w.id); heavy.cancel(op + w.id) },
+  cloud: cloudState, cloudNow: async () => { await shareGames(); return cloudState() },
+  cloudUse: async c => {
+    if (c?.kind === 'server') { const { password, ...r } = c; await cloud.server(c).list(); if (!safeStorage.isEncryptionAvailable()) fail('This computer cannot keep a password safely.'); c = { ...r, name: new URL(/^https?:/i.test(c.url) ? c.url : 'https://' + c.url).hostname, secret: safeStorage.encryptString(password).toString('base64') } }
+    else if (c) await cloud.folder(c.path).list()
+    await cloudBusy; cloudSaid = { at: 0, error: '' }; set('cloud', c || null); if (c) { await shareGames(); cloudSoon(60000) } else clearTimeout(cloudTimer); return cloudState()
+  },
   databases, myGames: async () => { if (!exists(myGames())) { fs.mkdirSync(library(), { recursive: true }); fs.writeFileSync(myGames(), '') } return myGames() },
   repertoire: (w, black) => { const p = repertoire(black); if (!exists(p)) { fs.mkdirSync(library(), { recursive: true }); fs.writeFileSync(p, '') } return p },
   memory: (w, m) => { const p = library('Repertoire Training.json'); if (m) return writeSafely(p, JSON.stringify(m)); try { return JSON.parse(fs.readFileSync(p, 'utf8')) } catch { return {} } },
@@ -263,7 +295,7 @@ app.on('second-instance', (e, argv) => openArgs(argv))
 app.on('window-all-closed', () => app.quit())
 app.on('will-quit', engines.closeAll)
 app.whenReady().then(() => {
-  if (settings.lend?.on) try { lend().catch(() => {}) } catch {}
+  cloudSoon(3000); if (settings.lend?.on) try { lend().catch(() => {}) } catch {}
   protocol.handle('media', serve); nativeTheme.themeSource = settings.appearance || 'system'; Menu.setApplicationMenu(null)
   fs.mkdirSync(library(), { recursive: true }); for (const n of fs.readdirSync(library())) if (n.startsWith('Installing-')) fs.rmSync(library(n), { recursive: true, force: true })
   openTables(); openArgs(app.isPackaged ? process.argv : process.argv.slice(1))

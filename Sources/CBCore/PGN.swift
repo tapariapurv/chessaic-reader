@@ -13,6 +13,10 @@ public final class PGNDatabase: Database {
         b = try Bytes(file: url)
         index()
     }
+    init(_ d: Data) { url = URL(fileURLWithPath: "/"); b = Bytes(d); index() }
+    /// Reads the file again after something else wrote it.
+    public func reread() throws { b = try Bytes(file: url); index() }
+    var texts: [Data] { (0..<count).map { raw($0).data } }
     private func index() {
         // A game starts at a tag line that follows something other than a tag line.
         offsets = []
