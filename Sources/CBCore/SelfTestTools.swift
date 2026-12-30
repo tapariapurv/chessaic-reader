@@ -4,6 +4,7 @@ import Foundation
 public func selfTestTools() throws -> [String] {
     var bad: [String] = []
     func ok(_ c: Bool, _ n: String) { if !c { bad.append(n) } }
+    try fideTest()
     ok(PGN.length(Bytes(Array("1. e4 {99. x} e5 2. Nf3 (2. f4 exf4 3. Nf3) Nc6 3. Bb5 1/2-1/2".utf8)), from: 0) == 3, "move count without PlyCount")
     func g(_ moves: String, _ tags: String = "") -> Game { PGN.parse(Bytes(Array("\(tags)\n\n\(moves)\n".utf8)))[0] }
     func h(_ w: String, _ b: String, _ r: String = "*", _ y: Int = 2000, _ we: Int = 0, _ be: Int = 0) -> String { "[Event \"T\"]\n[White \"\(w)\"]\n[Black \"\(b)\"]\n[Date \"\(y).01.02\"]\n[Result \"\(r)\"]\n[WhiteElo \"\(we)\"]\n[BlackElo \"\(be)\"]" }

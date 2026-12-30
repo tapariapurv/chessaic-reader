@@ -44,9 +44,11 @@ class Core {
   }
 }
 const live = new Core(), heavy = new Core()
-const LONG = new Set(['similar', 'novelty', 'openingReport', 'style', 'identify', 'duplicates', 'gaps', 'install', 'export', 'reference', 'search', 'merge'])
+const LONG = new Set(['fideMake', 'fideSearch', 'fideWho', 'fideName', 'similar', 'novelty', 'openingReport', 'style', 'identify', 'duplicates', 'gaps', 'install', 'export', 'reference', 'search', 'merge'])
 const WRITES = { deleteGames: 'db', rename: 'db', addPGN: 'db', repertoireAdd: 'db', export: 'to' }
 async function core(w, j) {
+  if (j.op === 'reference') j = { ...j, key: 'reference' + w.id }
+  if (j.key === 'reference') return heavy.call({ ...j, key: j.key + w.id })   // the long thread found these games and keeps the list
   if (j.op === 'search') {   // a search through the moves: the long thread finds the games, the live one keeps the list
     await heavy.call({ ...j, op: 'view', key: j.key + w.id }, 'search' + w.id, (p, s) => send(w, 'progress', { op: 'search', p, s }))
     const ids = await heavy.call({ op: 'ids', db: j.db, key: j.key + w.id })
@@ -269,9 +271,41 @@ const onlineGet = (w, weeks) => feed(w, async (add, dir, signal, progress) => {
 const onlineAdd = (w, file) => feed(w, async (add, dir, signal, progress) => { const all = fs.statSync(file).size; let got = 0; await online.read(file, dir, p => add(p, 0), signal, k => progress((got += k) / all)) })
 function onlineSoon() { if (settings.onlineAuto !== false && exists(onlineFile()) && Date.now() - (settings.onlineAt || 0) > 864e5) onlineGet().catch(() => {}) }
 
+/// The Player Encyclopedia: FIDE's own monthly list, kept here; the rating history and a free photo are fetched for the player who is looked at.
+const fideFile = () => data('Players', 'FIDE.tab'), fide = () => ({ file: fideFile(), at: exists(fideFile()) ? fs.statSync(fideFile()).mtimeMs : 0 })
+const fideGet = w => busy(w, 'fide', async (signal, progress) => {
+  const dir = await fsp.mkdtemp(path.join(app.getPath('temp'), 'chessaic-')), zip = path.join(dir, 'l.zip')
+  try {
+    const r = await net.fetch('https://ratings.fide.com/download/players_list.zip', { signal }); if (!r.ok) fail('FIDE does not answer. Try again later.')
+    const all = +r.headers.get('content-length') || 46e6, f = await fsp.open(zip, 'w'); let n = 0
+    try { for await (const c of r.body) { await f.write(c); progress(Math.min(1, (n += c.length) / all) * 0.7) } } finally { await f.close() }
+    await run(online.tar, ['-xf', zip, '-C', dir]); signal.throwIfAborted(); const t = fs.readdirSync(dir).find(x => x.endsWith('.txt')); if (!t) fail('FIDE has changed its list. Look for a new version of this app.')
+    fs.mkdirSync(data('Players'), { recursive: true }); await heavy.call({ op: 'fideMake', from: path.join(dir, t), path: fideFile() }); return true
+  } finally { await fsp.rm(dir, { recursive: true, force: true }) }
+})
+const person = async (w, id, photos) => {
+  id = Number(id); if (!Number.isSafeInteger(id) || id <= 0) fail('Unknown player')
+  const keep = data('Players', id + '.json'), old = exists(keep) ? JSON.parse(fs.readFileSync(keep, 'utf8')) : null; if (old && Date.now() - old.at < 30 * 864e5 && (old.photo !== undefined || !photos)) return old
+  const p = { at: Date.now(), history: old?.history || [] }, get = async (u, o) => { const r = await net.fetch(u, { ...o, signal: AbortSignal.timeout(15000) }); if (!r.ok) fail('No answer'); return r }
+  const MONTHS = 'JanFebMarAprMayJunJulAugSepOctNovDec', history = async () => {
+    const l = JSON.parse((await (await get(`https://ratings.fide.com/a_chart_data.phtml?event=${id}&period=0`, { method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest' } })).text()).replace(/^\uFEFF/, ''))
+    p.history = l.map(x => { const [y, m] = String(x.date_2).split('-'); return { y: +y, m: MONTHS.indexOf(m) / 3, v: [+x.rating || 0, +x.rapid_rtng || 0, +x.blitz_rtng || 0] } }).filter(x => x.y && x.m >= 0)
+  }, photo = async () => {
+    const api = async (site, q) => (await get(`https://${site}/w/api.php?format=json&action=query&${new URLSearchParams(q)}`)).json(), first = r => Object.values(r.query?.pages || {})[0]
+    const name = first(await api('www.wikidata.org', { generator: 'search', gsrsearch: `haswbstatement:P1440=${id}`, gsrlimit: 1, prop: 'pageprops' }))?.pageprops?.page_image_free; p.photo = null; if (!name) return
+    const i = first(await api('commons.wikimedia.org', { titles: 'File:' + name, prop: 'imageinfo', iiprop: 'url|extmetadata', iiurlwidth: 320, iiextmetadatafilter: 'Artist|LicenseShortName' }))?.imageinfo?.[0]; if (!i?.thumburl || !/\.wikimedia\.org$/.test(new URL(i.thumburl).host)) return
+    const r = await get(i.thumburl), kind = r.headers.get('content-type') || ''; if (!/^image\/(jpeg|png|webp)/.test(kind)) return
+    const plain = s => String(s || '').replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').trim().slice(0, 80)
+    p.photo = { src: `data:${kind.split(';')[0]};base64,` + Buffer.from(await r.arrayBuffer()).toString('base64'), by: plain(i.extmetadata?.Artist?.value), license: plain(i.extmetadata?.LicenseShortName?.value), page: i.descriptionurl }
+  }
+  const got = await Promise.allSettled([history(), photos ? photo() : 0]); if (got[0].status === 'fulfilled') { fs.mkdirSync(data('Players'), { recursive: true }); writeSafely(keep, JSON.stringify(p)) }
+  return p
+}
+
 const filters = { any: [{ name: 'Chess files', extensions: ['cbh', 'pgn', 'chessaic', 'ctg', 'cbv', 'cbz', 'exe'] }], pgn: [{ name: 'PGN', extensions: ['pgn'] }], games: [{ name: 'Games', extensions: ['pgn', 'zip', '7z'] }], exe: [{ name: 'Chess engines', extensions: ['exe'] }], ctg: [{ name: 'Opening books', extensions: ['ctg'] }] }
 const calls = {
   core, settings: () => settings, set: (w, k, v) => set(k, v), openWindow: (w, k, a) => { openWindow(k, a) }, cancel: (w, op) => { live.cancel(op + w.id); heavy.cancel(op + w.id) },
+  fide, fideGet, person,
   online: onlineState, onlineGet, onlineAdd, onlineAuto: (w, on) => set('onlineAuto', on),
   cloud: cloudState, cloudNow: async () => { await shareGames(); return cloudState() },
   cloudUse: async c => {

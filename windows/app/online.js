@@ -39,4 +39,4 @@ async function issues(list, dir, fetch, add, signal, progress) {
     try { await read(f, dir, p => add(p, n), signal); await add('', n) } finally { await fs.promises.rm(f, { force: true }) }
   }
 }
-module.exports = { newest, read, issues, SITE }
+module.exports = { tar, newest, read, issues, SITE }

@@ -115,7 +115,7 @@ struct DatabaseWindow: View {
     @ViewBuilder private var home: some View {
         Group_("Database") {
             Big(Act("Open", "folder.fill", .cbGold) { choose(install: false) })
-            Big(Act("New Database", "plus.square.fill", .cbGreen) { library.newDatabase() }); Big(Act("Online Database", "globe.europe.africa.fill", .cbGreen) { games = true }); Big(Act("Online Games", "globe") { online = true }); Big(Act("Share Between Computers", "arrow.triangle.2.circlepath.icloud.fill") { cloud = true })
+            Big(Act("New Database", "plus.square.fill", .cbGreen) { library.newDatabase() }); Big(Act("Online Database", "globe.europe.africa.fill", .cbGreen) { games = true }); Big(Act("Online Games", "globe") { online = true }); Big(Act("Player Encyclopedia", "person.text.rectangle.fill") { Go.report(.players) }); Big(Act("Share Between Computers", "arrow.triangle.2.circlepath.icloud.fill") { cloud = true })
             Big(Act("Purchased Data", "bag.fill") { library.refresh(); place = .purchased; library.addFromWhisky() })
             Big(Act("Show Contents of DVD", "opticaldisc.fill", .cbGrey) { place = .folder(URL(fileURLWithPath: "/Volumes")) })
             Big(Act("Go Up One Level", "arrow.up.square.fill", .cbGreen, on: path != nil && path!.path != "/") { up() })

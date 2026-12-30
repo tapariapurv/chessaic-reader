@@ -128,6 +128,12 @@ func patterns(_ o: Open, _ tab: String) throws -> [String: [Int]] {
     o.keys = ["themes": t, "endgames": e]
     return o.keys[tab] ?? [:]
 }
+var fideFile: (path: String, list: FideList)?
+func fideList(_ j: J) throws -> FideList {
+    if let f = fideFile, f.path == j.s("path") { return f.list }
+    let l = try FideList(URL(fileURLWithPath: j.s("path"))); fideFile = (j.s("path"), l); return l
+}
+func json(_ p: FidePlayer) -> J { ["id": p.id, "name": p.name, "country": p.country, "title": p.title, "standard": p.standard, "rapid": p.rapid, "blitz": p.blitz, "born": p.born] }
 func filter(_ j: J) -> ReferenceFilter {
     var f = ReferenceFilter()
     f.player = j.s("player"); f.color = j.i("color"); f.yearFrom = j.i("yearFrom"); f.yearTo = j.i("yearTo"); f.eloMin = j.i("eloMin"); f.speeds = Set(j.ints("speeds").compactMap(Speed.init))
@@ -383,6 +389,13 @@ nonisolated(unsafe) let ops: [String: (J) throws -> Any] = [
     },
     "onlineEnd": { _ in onlineWriter = nil; return true },
     "online": { j in let f = try GamesFile(URL(fileURLWithPath: j.s("path"))); var h = Header(); h.date = f.newest; return ["count": f.count, "issues": f.issues, "newest": h.dateText] },
+    "fideMake": { j in try FideList.make(from: URL(fileURLWithPath: j.s("from")), to: URL(fileURLWithPath: j.s("path"))) },
+    "fideSearch": { j in try fideList(j).search(j.s("text")).map(json) as [J] },
+    "fideWho": { j in
+        let l = try fideList(j); if j.i("id") > 0 { return l[j.i("id")].map(json) ?? "" as Any }
+        let o = try open(j); return l.who(j.s("name"), in: o.db, o.headers).map(json) ?? "" as Any
+    },
+    "fideName": { j in let o = try open(j); return try fideList(j)[j.i("id")].flatMap { nameInDatabase($0, o.db, o.headers) } ?? "" },
     "addPGN": { j in let l = PGN.parse(j.s("pgn")); if l.isEmpty { throw CBError("No game was found in this text.") }; try pgnDB(j).add(l); dbs[j.s("db")] = nil; return l.count },
 
     // Games
@@ -429,7 +442,7 @@ nonisolated(unsafe) let ops: [String: (J) throws -> Any] = [
     "explorer": { j in let p = try pos(j); return try explorerMoves(Data(j.s("json").utf8), p).map { json($0, p) } },
     "reference": { j in
         let o = try open(j), p = try pos(j), r = reference(o.db, p, filter(j), in: j.b("fast") ? positions(o) : o.index, cancelled: cancelled)
-        o.views["reference"] = r.games
+        o.views[j.s("key")] = r.games
         return ["moves": r.moves.map { json($0, p) }, "games": r.games.count, "all": Array(r.games.prefix(2000))] as J
     },
     "similar": { j in try similar(try open(j).db, try pos(j), least: j["least"] == nil ? 0.7 : j.d("least"), limit: 200, cancelled: cancelled, progress: { progress($0, "games") }).map { ["game": $0.game, "node": $0.node, "score": $0.score, "flipped": $0.flipped, "fen": $0.position.fen] as J } },

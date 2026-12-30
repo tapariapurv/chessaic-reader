@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Everything about one player: results, openings, opponents, style, errors, and who hides behind an online name.
 struct PlayerReportView: View {
-    let model: DatabaseModel, name: String
+    let model: DatabaseModel, name: String, id: Int?
     @State private var tab = "Overview"
     @State private var stats: PlayerStats?
     @State private var none = false
@@ -16,6 +16,7 @@ struct PlayerReportView: View {
     @State private var job: Task<Void, Never>?
     @State private var suspects: [Suspect]?
     @State private var searching = false
+    @State private var person: FidePlayer?
     @AppStorage("reference") private var reference = ""
     var body: some View {
         VStack(spacing: 0) {
@@ -28,7 +29,7 @@ struct PlayerReportView: View {
             if let s = stats { ScrollView { VStack(spacing: 14) { page(s) }.padding(.horizontal, 28).padding(.bottom, 28) } }
             else if none { Text("No games of \(name) here.").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity) } else { Waiting(text: "Reading the games…") }
         }
-        .task { let hs = await model.headers(), n = name; if let r = await work({ _ in playerStats(hs, n) }) { stats = r; none = r == nil } }
+        .task { let hs = await model.headers(), n = name; if let r = await work({ _ in playerStats(hs, n) }) { stats = r; none = r == nil }; let d = model.db; if let l = await FideStore.shared.load() { person = await Task.detached { [id] in id.flatMap { l[$0] } ?? l.who(n, in: d, hs) }.value } }
         .task(id: tab) {
             guard tab == "Style", !styled else { return }
             if let all = await model.once("styles", { allStyles($0, cancelled: $1) }) { style = styleReport(all, name); styled = true }
@@ -48,6 +49,7 @@ struct PlayerReportView: View {
     @ViewBuilder private func page(_ s: PlayerStats) -> some View {
         switch tab {
         case "Overview":
+            if let person { PersonCard(p: person) }
             Card(title: "Results") {
                 HStack { Fact(value: pc(all(s)), name: "Score"); Fact(value: s.performance.map(String.init) ?? "–", name: "Performance"); Fact(value: s.peak == 0 ? "–" : "\(s.peak)", name: "Highest rating"); Fact(value: "\(s.streak)", name: "Wins in a row"); Fact(value: "\(s.unbeaten)", name: "Games without a loss"); Fact(value: "\(s.meanMoves)", name: "Moves a game") }
                 TallyRows(rows: [s.white, s.black])

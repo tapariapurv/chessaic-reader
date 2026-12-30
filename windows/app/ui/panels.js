@@ -58,15 +58,15 @@ const PANELS = {
   },
 
   Reference(X, el) {
-    const b = h('div', { style: 'overflow:auto;max-height:46%;padding:8px 14px;flex:none' }), bar = h('div.bar.pad'), foot = h('div.col.grow', { style: 'border-top:1px solid var(--line)' }); el.append(bar, b, foot); let stamp = 0, T, db, f = {}, made = ''
+    const b = h('div', { style: 'overflow:auto;max-height:46%;padding:8px 14px;flex:none' }), bar = h('div.bar.pad'), foot = h('div.col.grow', { style: 'border-top:1px solid var(--line)' }); el.append(bar, b, foot); let stamp = 0, T, db, f = X.prep || {}, made = ''
     const draw = async () => {
       const my = ++stamp, fen = X.fen(); if (!db) { const l = (await A.databases()).filter(d => /cbh|pgn|chessaic/.test(d.kind)); db = pref('reference') && l.some(d => d.path === pref('reference')) ? pref('reference') : X.st.db || l[0]?.path; if (!db) return b.replaceChildren(empty('db', 'No database yet', 'Open or install a database to compare with.')); if (!l.some(d => d.path === db)) l.unshift({ path: db, name: db.split(/[\\/]/).pop() })
-        bar.append(select(l.map(d => [d.path, d.name]), db, v => { db = v; setPref('reference', v); draw() }), btn('Filter…', filter), btn('Opening Report', () => X.openReport('opening', { db }))) }
+        bar.replaceChildren(select(l.map(d => [d.path, d.name]), db, v => { db = v; setPref('reference', v); draw() }), btn('Filter…', filter), btn('Opening Report', () => X.openReport('opening', { db }))) }
       await wait(150); if (my !== stamp) return; if (made !== db) { b.replaceChildren(h('p.dim', 'Reading the positions of this database. This is done once.')); await core('open', { db }) }
       const r = await core('reference', { db, fen, ...f }).catch(e => { if (e.message !== 'cancelled') b.replaceChildren(h('p', e.message)) }); if (my !== stamp || !r) return
-      b.replaceChildren(r.moves.length ? moveTable(r.moves, m => X.play(m.u)) : h('p.dim', r.games ? 'The games end here.' : 'No game has reached this position.')); if (made !== db) { made = db; T = gameTable(db, 'reference', { open: g => openGame(db, g, null) }); foot.replaceChildren(T.el) } T.set(r.games)
+      b.replaceChildren(r.moves.length ? moveTable(r.moves, m => X.play(m.u)) : h('p.dim', r.games ? 'The games end here.' : 'No game has reached this position.')); if (made !== db) { made = db; T = gameTable(db, 'reference', { sort: null, open: g => openGame(db, g, null) }); foot.replaceChildren(T.el) } T.set(r.games)
     }
-    const filter = async () => { const i = (k, t, n) => field(t, h('input', { type: n ? 'number' : 'text', value: f[k] || '', oninput: e => f[k] = n ? +e.target.value || 0 : e.target.value.trim() })); if (await dialog('Which Games to Compare With', [i('player', 'Player'), field('Playing', select([['', 'Either colour'], ['white', 'White'], ['black', 'Black']], f.color || '', v => f.color = v)), i('yearFrom', 'From year', 1), i('yearTo', 'To year', 1), i('eloMin', 'Rated at least', 1)], [['Cancel', null], ['All Games', () => { f = {}; return true }], ['OK', true, true]])) draw() }
+    const filter = async () => { const i = (k, t, n) => field(t, h('input', { type: n ? 'number' : 'text', value: f[k] || '', oninput: e => f[k] = n ? +e.target.value || 0 : e.target.value.trim() })); if (await dialog('Which Games to Compare With', [i('player', 'Player'), field('Playing', select([['0', 'Either colour'], ['1', 'White'], ['2', 'Black']], String(f.color || 0), v => f.color = +v)), i('yearFrom', 'From year', 1), i('yearTo', 'To year', 1), i('eloMin', 'Rated at least', 1)], [['Cancel', null], ['All Games', () => { f = {}; return true }], ['OK', true, true]])) draw() }
     return { update: w => attempt(draw), close() { stamp++ } }
   },
 

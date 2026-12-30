@@ -171,7 +171,8 @@ async function gameWindow(arg) {
   if (pref('layout') === 'Board Only') setPref('layout', 'Standard')
   let st; try { st = arg.merge ? await core('merge', arg.merge) : arg.db ? (await core('open', { db: arg.db }), await core('game', { db: arg.db, i: arg.i, node: arg.node })) : arg.pgn ? await core('pgn', { pgn: arg.pgn }) : await core('new', { fen: arg.fen }) } catch (e) { toast(e.message); st = await core('new', {}) }
   if (st.header.black && pref('onlineName') && st.header.black.toLowerCase() === pref('onlineName').toLowerCase()) B.flip(true)
-  await load(st, arg.node ?? st.node); await nav(); status(); ribbon(); remember(); X.ready = true; window.X = X; if (pref('kibitzer', false)) attempt(() => X.kibitzer())
+  if (arg.prep) { setPref('reference', arg.prep.db); X.prep = { player: arg.prep.player, color: arg.prep.color } }
+  await load(st, arg.node ?? st.node); await nav(); status(); ribbon(); remember(); X.ready = true; window.X = X; if (arg.prep) { if (arg.prep.color === 1) B.flip(true); if (X.side !== 'Reference') X.show('Reference') }; if (pref('kibitzer', false)) attempt(() => X.kibitzer())
 }
 /** The game as one page that opens in any browser. */
 const webPage = X => `<!doctype html><meta charset="utf-8"><title>${esc(playersOf(X.st.header))}</title><style>body{font:17px/1.7 Georgia,serif;max-width:720px;margin:40px auto;padding:0 20px;color:#222}.m{font-weight:bold}.com{color:#1f4fa3}.sy{color:#c0392b}.var{margin:4px 0 4px 22px;font-size:15px}.dim{color:#777}.hd{text-align:center;margin-bottom:20px}button{display:none}</style>${notation(X.st)}`
