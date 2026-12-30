@@ -71,6 +71,16 @@ public func nameFixes(_ hs: [Header]) -> [NameFix] {
             }
         }
     }
+    // One letter off in a long first name, with the same family name. "Daniel" and "Daniela" are two people.
+    for (_, l) in people where l.count > 1 && l.count < 400 {
+        for a in l where out[a] == nil {
+            let x = nameParts(a).first.joined(separator: " ")
+            guard x.count >= 5 else { continue }
+            if let b = l.filter({ let y = nameParts($0).first.joined(separator: " "); return count[$0]!.n >= 3 * count[a]!.n && !x.hasPrefix(y) && !y.hasPrefix(x) && oneOff(x, y) }).max(by: { count[$0]!.n < count[$1]!.n }), close(a, b) {
+                out[a] = NameFix(from: a, to: out[b]?.to ?? b, games: count[a]!.n, sure: false, why: "One letter differs from a common name")
+            }
+        }
+    }
     return out.values.sorted { ($0.sure ? 0 : 1, $0.to, $0.from) < ($1.sure ? 0 : 1, $1.to, $1.from) }
 }
 /// One letter added, left out, changed, or two swapped.

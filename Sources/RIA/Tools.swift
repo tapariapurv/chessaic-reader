@@ -48,7 +48,7 @@ struct DuplicatesView: View {
     private var going: Set<Int> { Set((groups ?? []).enumerated().flatMap { g, l in let k = keep[g] ?? l[0]; return k < 0 ? [] : l.filter { $0 != k } }) }
     var body: some View {
         VStack(spacing: 0) {
-            ReportHeader(title: "Duplicate Games", detail: groups.map { $0.isEmpty ? "No game is in “\(model.title)” twice." : "\($0.count.formatted()) games in “\(model.title)” are there more than once" } ?? model.title) {
+            ReportHeader(title: "Duplicate Games", detail: groups.map { $0.isEmpty ? "No game is in “\(model.title)” twice." : "\($0.count.formatted()) \($0.count == 1 ? "game" : "games") in “\(model.title)” \($0.count == 1 ? "is" : "are") there more than once" } ?? model.title) {
                 Button(model.db is PGNDatabase ? "Delete \(going.count) Copies" : "Save a Clean Database…") {
                     let l = going
                     if model.db is PGNDatabase { if let u = Library.shared.change(model, { try $0.delete(l) }) { done = ("\(l.count) copies deleted.", u); groups = nil } } else { Library.shared.cleanCopy(model.db, without: l) }

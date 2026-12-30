@@ -73,8 +73,8 @@ struct PlayerReportView: View {
         let r = s.ranked(l, least: 3), b = t.isEmpty ? "" : t + ": "
         return HStack(alignment: .top, spacing: 14) {
             if !t.isEmpty { Card(title: b + "most played") { TallyRows(rows: l) { open($0.id) } } }
-            Card(title: b + "best", note: "At least 3 games") { TallyRows(rows: r) { open($0.id) } }
-            Card(title: b + "worst", note: "At least 3 games") { TallyRows(rows: r.reversed()) { open($0.id) } }
+            Card(title: b.isEmpty ? "Best results" : b + "best", note: "At least 3 games") { TallyRows(rows: r) { open($0.id) } }
+            Card(title: b.isEmpty ? "Worst results" : b + "worst", note: "At least 3 games") { TallyRows(rows: r.reversed()) { open($0.id) } }
         }
     }
     @ViewBuilder private var stylePage: some View {
@@ -112,7 +112,7 @@ struct PlayerReportView: View {
         }
         if let e = errors, e.games > 0 {
             HStack(alignment: .top, spacing: 14) { rows("By phase", e.phases); rows("By piece", e.pieces); rows("By situation", e.states) }
-            HStack(alignment: .top, spacing: 14) { rows("By opening", e.openings); rows("By colour", e.colors); if !e.clock.isEmpty { rows("By time left", e.clock) } }
+            HStack(alignment: .top, spacing: 14) { if !e.openings.isEmpty { rows("By opening", e.openings) }; rows("By colour", e.colors); if !e.clock.isEmpty { rows("By move number", e.clock) } }
             Card(title: "Biggest errors", note: "Click to see the position") {
                 ForEach(e.slips.sorted { $0.lost > $1.lost }.prefix(20)) { x in
                     Button { Go.board(model.id, x.game, at: x.node) } label: { HStack { Text(x.san).fontWeight(.semibold).frame(width: 90, alignment: .leading); Text(x.note).foregroundStyle(.secondary).lineLimit(1); Spacer(); Text(x.title).lineLimit(1); Text(String(format: "−%.0f %%", x.lost * 100)).monospacedDigit().foregroundStyle(Color.cbRed).frame(width: 54, alignment: .trailing).help("Winning chances lost") }.padding(.vertical, 3).contentShape(.rect) }.buttonStyle(.plain)

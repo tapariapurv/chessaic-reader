@@ -75,6 +75,12 @@ public func selfTestTools() throws -> [String] {
     let fixes = nameFixes((0..<db.count).map(db.header))
     ok(fixes.first { $0.from == "Fischer, R" }?.to == "Fischer, Robert J" && fixes.first { $0.from == "FISCHER, ROBERT J" }?.sure == true, "name forms \(fixes)")
     ok(fixes.first { $0.from == "Spasky, Boris" }.map { $0.to == "Spassky, Boris" && !$0.sure } == true && fixes.count == 3, "name typing error")
+    let typo = nameFixes((0..<4).map { var h = db.header(0); h.white = $0 == 0 ? "Carlsen, Magnsu" : "Carlsen, Magnus"; h.black = $0 == 0 ? "Polgar, Daniel" : "Polgar, Daniela"; return h })
+    ok(typo.map(\.from) == ["Carlsen, Magnsu"] && !typo[0].sure, "first name typing error \(typo)")
+    // Errors: White is level, then gives a won game away on move 3
+    let eg = try db.game(0), cps = eg.mainline.indices.map { $0 < 5 ? 20 : -600 } + [-600]
+    var er = ErrorReport(); er.add(eg, cps.map { MoveVerdict(cp: $0, mate: nil, chance: winChance($0), depth: 10, best: []) }, black: false, index: 0)
+    ok(er.slips.count == 1 && er.slips[0].node == eg.mainline[4] && er.slips[0].lost > 0.3 && er.colors.map(\.id) == ["White"] && er.phases.reduce(0) { $0 + $1.slips } == 1, "error report \(er.slips)")
     let before = try db.game(2)
     try db.rename(Dictionary(uniqueKeysWithValues: fixes.map { ($0.from, $0.to) }))
     ok(db.count == 7 && db.header(2).white == "Fischer, Robert J" && db.header(4).black == "Spassky, Boris" && (try! db.game(2)).mainline.count == before.mainline.count && db.header(2).event == "T" && db.header(2).year == 1972, "rename")

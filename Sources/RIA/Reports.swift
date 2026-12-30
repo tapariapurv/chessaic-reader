@@ -196,7 +196,7 @@ struct ReferencePanel: View {
             guard let db = model?.db else { return }
             let p = s.position, f = w.filter
             busy = true; defer { if !Task.isCancelled { busy = false } }
-            if similarOnly { if let r = await work({ similar(db, p, limit: 200, cancelled: $0) }) { alike = r } }
+            if similarOnly { if let r = await work({ Array(similar(db, p, limit: 5000, cancelled: $0).filter { $0.position.board != p.board }.prefix(200)) }) { alike = r } }
             else if let x = await model?.positions(), !Task.isCancelled, let r = await work({ reference(db, p, f, in: x, cancelled: $0) }) { (moves, games) = (r.moves, r.games) }
         }
         .onChange(of: s.game.mainline.count) { new = nil }
@@ -223,18 +223,18 @@ struct ReferencePanel: View {
             List(alike) { x in
                 Button { Go.board(m.id, x.game, at: x.node) } label: {
                     let h = m.db.header(x.game)
-                    HStack { Text(gameTitle(h)).fontWeight(.medium).lineLimit(1); Spacer(); Text(x.flipped ? "colours reversed" : "").font(.caption).foregroundStyle(.secondary); Text("move \(x.position.fullmove)").foregroundStyle(.secondary); Text(h.result).frame(width: 34); Text(String(format: "%.0f %% alike", x.score * 100)).monospacedDigit().frame(width: 76, alignment: .trailing) }.contentShape(.rect)
+                    HStack { Text(gameTitle(h)).fontWeight(.medium).lineLimit(1); Spacer(); Text(x.flipped ? "colours reversed" : "").font(.caption).foregroundStyle(.secondary); Text("move \(x.position.fullmove)").foregroundStyle(.secondary); Text(h.result).frame(width: 50); Text(String(format: "%.0f %% alike", x.score * 100)).monospacedDigit().frame(width: 76, alignment: .trailing) }.contentShape(.rect)
                 }.buttonStyle(.plain)
             }.overlay { if alike.isEmpty, !busy { Text("No similar position found.").foregroundStyle(.secondary) } }
         } else {
-            HSplitView {
-                Group { if moves.isEmpty { Text(busy ? "Searching…" : "No game reaches this position.").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity) } else { MoveTable(position: s.position, moves: moves) { s.playMoves([$0]) } } }.frame(minWidth: 260)
+            VSplitView {
+                Group { if moves.isEmpty { Text(busy ? "Searching…" : "No game reaches this position.").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity) } else { MoveTable(position: s.position, moves: moves) { s.playMoves([$0]) } } }.frame(minHeight: 110)
                 List(games.prefix(500), id: \.self) { i in
                     Button { let g = try? m.db.game(i); Go.board(m.id, i, at: g?.reaches(s.position) ?? 0) } label: {
                         let h = m.db.header(i)
                         HStack { Text(gameTitle(h)).lineLimit(1); Spacer(); Text(h.result).monospacedDigit(); Text(h.year > 0 ? String(h.year) : "").monospacedDigit().foregroundStyle(.secondary).frame(width: 36, alignment: .trailing) }.contentShape(.rect)
                     }.buttonStyle(.plain)
-                }.frame(minWidth: 200)
+                }.frame(minHeight: 110)
             }
         }
     }
@@ -277,7 +277,7 @@ struct FilterForm: View {
         Form {
             TextField("Player", text: $player, prompt: Text("Name")).onSubmit { f.player = player }
             Picker("Plays", selection: $f.color) { Text("Either").tag(0); Text("White").tag(1); Text("Black").tag(2) }.pickerStyle(.segmented).disabled(player.isEmpty)
-            LabeledContent("Years") { HStack { TextField("From", value: $f.yearFrom, format: .number.grouping(.never)); Text("to"); TextField("To", value: $f.yearTo, format: .number.grouping(.never)) }.labelsHidden() }
+            LabeledContent("Years") { HStack { TextField("From", value: Binding<Int?> { f.yearFrom > 0 ? f.yearFrom : nil } set: { f.yearFrom = $0 ?? 0 }, format: .number.grouping(.never)); Text("to"); TextField("To", value: Binding<Int?> { f.yearTo > 0 ? f.yearTo : nil } set: { f.yearTo = $0 ?? 0 }, format: .number.grouping(.never)) }.labelsHidden() }
             Picker("Both rated at least", selection: $f.eloMin) { Text("Any").tag(0); ForEach([1600, 2000, 2200, 2400, 2600], id: \.self) { Text(String($0)).tag($0) } }
             LabeledContent("Time control") { VStack(alignment: .leading) { ForEach(Speed.allCases, id: \.self) { v in Toggle(v.name, isOn: Binding { f.speeds.contains(v) } set: { if $0 { f.speeds.insert(v) } else { f.speeds.remove(v) } }) } } }
             HStack { Button("Clear") { f = ReferenceFilter(); player = "" }.disabled(f.isEmpty); Spacer() }
