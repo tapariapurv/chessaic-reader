@@ -1,4 +1,6 @@
+#if !os(WASI)
 import CryptoKit
+#endif
 import Foundation
 
 /// Mark for a move from White's winning chances (0...1) before and after it: 6 dubious, 2 mistake, 4 blunder.
@@ -55,6 +57,7 @@ public func explorerMoves(_ json: Data, _ p: Position) throws -> [BookMove] {
     }
 }
 
+#if !os(WASI)
 /// Installs a downloaded engine, a program or an archive of one, after checking that it is the expected file; returns the program.
 public func unpackEngine(_ archive: URL, sha256: String, to dir: URL, named: String = "stockfish") throws -> URL {
     let fm = FileManager.default
@@ -75,3 +78,4 @@ public func unpackEngine(_ archive: URL, sha256: String, to dir: URL, named: Str
     else { throw CBError("The engine could not be unpacked.") }
     return e
 }
+#endif

@@ -3,27 +3,27 @@ import Foundation
 
 /// Unpacks NSIS installers (the EXEs ChessBase ships its trainers in) without running them.
 public final class NSISInstaller {
-    public struct Item { public var path: String; var offset: Int }
+    public struct Item { public var path: String; var offset: Int64 }
     public private(set) var items: [Item] = []
     private let file: FileHandle
     private var lzma: OpaquePointer?
-    private var position = 0
-    private let total: Int
+    private var position: Int64 = 0
+    private let total: UInt64
 
     /// nil when the file is not an NSIS installer of the supported (solid LZMA) kind.
     public init?(_ url: URL) {
         guard let f = try? FileHandle(forReadingFrom: url) else { return nil }
         file = f
-        total = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+        total = (try? f.seekToEnd()) ?? 0; try? f.seek(toOffset: 0)
         guard let head = try? f.read(upToCount: 1 << 20) else { return nil }
         let b = Bytes(head)
         let magic = Array("NullsoftInst".utf8)
-        guard let o = stride(from: 0, to: b.count - 40, by: 512).first(where: { o in b.le32(o + 4) == 0xdeadbeef && magic.indices.allSatisfy { b.u8(o + 8 + $0) == Int(magic[$0]) } }) else { return nil }
+        guard let o = stride(from: 0, to: b.count - 40, by: 512).first(where: { o in UInt32(truncatingIfNeeded: b.le32(o + 4)) == 0xdeadbeef && magic.indices.allSatisfy { b.u8(o + 8 + $0) == Int(magic[$0]) } }) else { return nil }
         guard b.u8(o + 28) == 0x5d, b.u8(o + 29) == 0 else { return nil }
         try? f.seek(toOffset: UInt64(o + 33))
         lzma = ria_lzma_new(b.slice(o + 28, 5).array, { ctx, buf, n in
             let h = Unmanaged<FileHandle>.fromOpaque(ctx!).takeUnretainedValue()
-            return max(0, Darwin.read(h.fileDescriptor, buf, n))
+            return max(0, read(h.fileDescriptor, buf, n))
         }, Unmanaged.passUnretained(f).toOpaque())
         guard lzma != nil, let l = try? take(4), case let n = Bytes(l).le32(0), n == b.le32(o + 20), n < 64 << 20, let h = try? take(n) else { return nil }
         parse(Bytes(h))
@@ -39,7 +39,7 @@ public final class NSISInstaller {
             guard r > 0 else { throw CBError("The installer is damaged or incomplete.") }
             got += Int(r)
         }
-        position += n
+        position += Int64(n)
         return a
     }
 
@@ -80,7 +80,7 @@ public final class NSISInstaller {
             case 11 where arg(2) != 0: out = string(arg(1))
             case 20:
                 let n = string(arg(2)), path = n.contains("$PLUGINSDIR") || out.contains("$PLUGINSDIR") ? "" : out + "\\" + n
-                if !path.isEmpty { items.append(Item(path: path, offset: arg(3))) }
+                if !path.isEmpty { items.append(Item(path: path, offset: Int64(UInt32(truncatingIfNeeded: arg(3))))) }
             default: break
             }
         }
@@ -89,7 +89,7 @@ public final class NSISInstaller {
 
     /// Writes all files below `dir`, reading the archive once from front to back.
     public func extract(to dir: URL, progress: (Double, String) -> Bool = { _, _ in true }) throws -> [URL] {
-        var out: [URL] = [], last: (Int, URL)?
+        var out: [URL] = [], last: (Int64, URL)?
         for it in items {
             let dest = try safePath(it.path, in: dir)
             try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -98,7 +98,7 @@ public final class NSISInstaller {
                 continue
             }
             guard it.offset >= position else { throw CBError("The installer’s file table is damaged.") }
-            while position < it.offset { _ = try take(min(1 << 20, it.offset - position)) }
+            while position < it.offset { _ = try take(Int(min(1 << 20, it.offset - position))) }
             var left = Bytes(try take(4)).le32(0) & 0x7fffffff
             FileManager.default.createFile(atPath: dest.path, contents: nil)
             let w = try FileHandle(forWritingTo: dest)

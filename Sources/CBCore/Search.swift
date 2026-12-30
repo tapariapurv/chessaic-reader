@@ -49,10 +49,12 @@ public func parallel<T>(_ n: Int, cancelled: @escaping () -> Bool = { false }, _
     var parts = [[T]](repeating: [], count: blocks)
     parts.withUnsafeMutableBufferPointer { p in
         nonisolated(unsafe) let p = p
-        DispatchQueue.concurrentPerform(iterations: blocks) { b in
-            if cancelled() { return }
-            autoreleasepool { p[b] = (b * block..<min(n, (b + 1) * block)).compactMap(body) }
-        }
+        func run(_ b: Int) { if !cancelled() { p[b] = (b * block..<min(n, (b + 1) * block)).compactMap(body) } }
+        #if os(WASI)
+        for b in 0..<blocks { run(b) }
+        #else
+        DispatchQueue.concurrentPerform(iterations: blocks) { b in autoreleasepool { run(b) } }
+        #endif
     }
     return Array(parts.joined())
 }

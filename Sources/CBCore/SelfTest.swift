@@ -1,4 +1,6 @@
+#if !os(WASI)
 import CryptoKit
+#endif
 import Foundation
 
 /// Checks for the formats no sample file is at hand for. Returns what failed.
@@ -87,6 +89,7 @@ public func selfTest() throws -> [String] {
     if castle.parseUCI("e1h1") != castle.parseUCI("e1g1") || castle.parseUCI("e1a1") != castle.parseUCI("e1c1") || castle.parseUCI("e1h1") == nil { bad.append("uci castling") }
     let book = try explorerMoves(Data(#"{"moves":[{"uci":"e7e5","san":"e5","averageRating":2400,"white":3,"draws":2,"black":1}]}"#.utf8), g.position(at: g.mainline[0]))
     if book.first?.wins != 1 || book.first?.losses != 3 || book.first?.games != 6 { bad.append("explorer") }
+    #if !os(WASI)
     // An engine archive with the program one folder down.
     let inner = dir.appendingPathComponent("pack/stockfish"), tgz = dir.appendingPathComponent("e.tar.gz")
     try FileManager.default.createDirectory(at: inner, withIntermediateDirectories: true)
@@ -101,5 +104,6 @@ public func selfTest() throws -> [String] {
     let one = try? unpackEngine(bare, sha256: SHA256.hash(data: mach).map { String(format: "%02x", $0) }.joined(), to: dir.appendingPathComponent("out3"), named: "X")
     if one?.lastPathComponent != "X" || !FileManager.default.isExecutableFile(atPath: one!.path) { bad.append("engine program") }
     if (try? unpackEngine(tgz, sha256: "0", to: dir.appendingPathComponent("out2"))) != nil { bad.append("engine checksum") }
+    #endif
     return bad
 }

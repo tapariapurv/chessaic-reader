@@ -1,4 +1,8 @@
+#if canImport(CommonCrypto)
 import CommonCrypto
+#else
+import CLZMA
+#endif
 import Foundation
 
 /// ChessBase archives: .cbv, and .cbz (the same container under DES with a password).
@@ -44,6 +48,7 @@ public enum CBVArchive {
         return k
     }
     static func des(_ b: Bytes, _ password: String, encrypt: Bool = false) throws -> Data {
+        #if canImport(CommonCrypto)
         var out = Data(count: b.count), n = 0
         let st = out.withUnsafeMutableBytes {
             CCCrypt(CCOperation(encrypt ? kCCEncrypt : kCCDecrypt), CCAlgorithm(kCCAlgorithmDES), CCOptions(kCCOptionECBMode),
@@ -51,6 +56,11 @@ public enum CBVArchive {
         }
         guard st == kCCSuccess else { throw CBError("The archive could not be decrypted.") }
         return out
+        #else
+        var out = b.array
+        ria_des(key(password), &out, out.count, encrypt ? 1 : 0)
+        return Data(out)
+        #endif
     }
 
     static func unpack(_ b: Bytes, size: Int) throws -> [UInt8] {

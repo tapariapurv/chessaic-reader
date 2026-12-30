@@ -9,6 +9,7 @@ let package = Package(
         .target(name: "CBCore", dependencies: ["CLZMA"]),
         .executableTarget(name: "RIA", dependencies: ["CBCore"]),
         .executableTarget(name: "cbcheck", dependencies: ["CBCore"]),
+        .executableTarget(name: "cbwasm", dependencies: ["CBCore", "CLZMA"], path: "windows/core"),
     ],
     swiftLanguageModes: [.v5]
 )
