@@ -18,7 +18,7 @@ const outward = s => win && /^\/[A-Z]\//.test(s) ? s[1] + ':' + s.slice(2).repla
 const PATHS = ['db', 'to', 'from', 'path', 'repertoire'], OUT = ['db', 'path']
 
 async function start() {
-  const wasi = new WASI({ version: 'preview1', preopens: preopens(), env: { TMPDIR: inward(require('node:os').tmpdir()) }, returnOnExit: true })
+  const wasi = new WASI({ version: 'preview1', preopens: preopens(), env: { TMPDIR: inward(require('node:os').tmpdir()), CHESSAIC_CACHE: inward(workerData.cache) }, returnOnExit: true })
   const host = { progress(done, what, n) {
     const now = Date.now()
     if (done >= 0 && now - last > 100) { last = now; parentPort.postMessage({ job, progress: done, what: Buffer.from(core.memory.buffer, what, n).toString() }) }

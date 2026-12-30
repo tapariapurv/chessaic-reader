@@ -284,9 +284,11 @@ public struct Likeness: Sendable {
 public struct Similar: Identifiable, Sendable { public var id: Int { game }; public let game: Int, node: Int, score: Double, flipped: Bool, position: Position }
 
 /// The most similar moment of every main line, best first. Endgames must have the same pieces.
-public func similar(_ db: Database, _ p: Position, least: Double = 0.7, limit: Int = 300, cancelled: @escaping () -> Bool = { false }) -> [Similar] {
+public func similar(_ db: Database, _ p: Position, least: Double = 0.7, limit: Int = 300, cancelled: @escaping () -> Bool = { false }, progress: @escaping (Double) -> Void = { _ in }) -> [Similar] {
+    let total = Double(db.count)
     let targets = [(Likeness(p), false), (Likeness(Likeness.flipped(p)), true)], ending = p.endgame != nil
     let all: [Similar] = parallel(db.count, cancelled: cancelled) { i in
+        if i % 256 == 0 { progress(Double(i) / total) }
         let h = db.header(i)
         guard !h.isText, !h.isDeleted, let g = try? db.game(i) else { return nil }
         var best: Similar?, pawns = pawnSets(g.start), like = targets.map { $0.0.pawns(pawns.0, pawns.1) }

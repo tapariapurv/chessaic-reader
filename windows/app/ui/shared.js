@@ -1,0 +1,126 @@
+// Words, notation and the dialogs every window uses.
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`)
+const SYM = { 1: '!', 2: '?', 3: '!!', 4: '??', 5: '!?', 6: '?!', 7: '□', 8: '□', 10: '=', 11: '=', 12: '=', 13: '∞', 14: '⩲', 15: '⩱', 16: '±', 17: '∓', 18: '+−', 19: '−+', 20: '+−', 21: '−+', 22: '⨀', 23: '⨀', 26: '○', 27: '○', 32: '⟳', 33: '⟳', 36: '↑', 37: '↑', 40: '→', 41: '→', 44: '⯹', 45: '⯹', 132: '⇆', 133: '⇆', 138: '⊕', 139: '⊕', 140: '∆', 141: '∇', 142: '⌓', 143: '≤', 145: 'RR', 146: 'N' }
+const SYMNAME = { 1: 'Good move', 2: 'Mistake', 3: 'Very good move', 4: 'Blunder', 5: 'Interesting move', 6: 'Dubious move', 8: 'Only move', 10: 'Equal', 13: 'Unclear', 14: 'White is slightly better', 15: 'Black is slightly better', 16: 'White is better', 17: 'Black is better', 18: 'White is winning', 19: 'Black is winning', 36: 'Initiative', 40: 'Attack', 44: 'Compensation', 132: 'Counterplay', 138: 'Time trouble', 22: 'Zugzwang', 140: 'With the idea', 142: 'Better is', 146: 'Novelty' }
+const LANGS = [[0, 'English'], [1, 'German'], [2, 'French'], [3, 'Spanish'], [4, 'Italian'], [5, 'Dutch'], [6, 'Portuguese'], [12, 'Polish'], [18, 'Greek']]
+const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+const fig = s => pref('figurines', true) ? s.replace(/[KQRBN]/g, c => ({ K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘' })[c]) : s
+const moveNo = fen => { const f = fen.split(' '); return [f[1] === 'w', (f[5] || 1) + (f[1] === 'w' ? '.' : '…')] }
+const evalText = v => v.mate != null ? (v.mate < 0 ? '−#' : '#') + Math.abs(v.mate) : v.cp == null ? '' : (v.cp > 0 ? '+' : v.cp < 0 ? '−' : '') + (Math.abs(v.cp) / 100).toFixed(2)
+const clock = s => `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(Math.floor(s) % 60).padStart(2, '0')}`
+const playersOf = x => x.text && x.title || [x.white, x.black].filter(Boolean).join(' – ') || 'New Game'
+
+/** The words of a move in the chosen language, or in the first one there is. */
+function wordsOf(notes, before) {
+  const l = notes.filter(n => n.t === 'text' && !!n.before === before), want = +pref('language', 0); let r = l.filter(n => n.lang === want || n.lang === 7)
+  if (!r.length && l.length) r = l.filter(n => n.lang === l[0].lang); return r.map(n => n.s)
+}
+/** The game as text. `seen`: in training only these moves are written. */
+function notation(g, seen) {
+  const N = g.nodes, o = []
+  const notes = (i, before) => { for (const s of wordsOf(N[i].n, before)) o.push(` <span class="com">${esc(s).replace(/\n/g, '<br>')}</span> `) }
+  const extras = i => { for (const n of N[i].n) {
+    if (n.t === 'media') o.push(` <button class="md" data-media="${esc(n.path)}">▶ ${n.kind === 'audio' ? 'Sound' : 'Video'}</button> `)
+    else if (n.t === 'link') o.push(` <button class="md" data-link="${esc(n.url)}">${esc(n.title || n.url)}</button> `)
+    else if (n.t === 'quiz') o.push(` <button class="md" data-quiz="${i}">Training question</button> `)
+    else if (n.t === 'eval') o.push(`<span class="dim small"> ${evalText({ cp: n.mate ? null : n.v, mate: n.mate ? n.v : null })}${n.depth ? '/' + n.depth : ''} </span>`)
+    else if (n.t === 'spent' && pref('clocks')) o.push(`<span class="dim small"> ${clock(n.v)} </span>`)
+  } }
+  const move = (i, num) => {
+    const p = N[N[i].p], had = N[i].n.some(n => n.t === 'text' && n.before); notes(i, true); const [w, t] = moveNo(p.f), sy = N[i].n.filter(n => n.t === 'sym').flatMap(n => n.v).map(v => SYM[v] || '')
+    o.push(`<span class="m" data-n="${i}">${num || w || had ? t : ''}${fig(esc(N[i].s))}${sy.length ? `<span class="sy">${sy.join('')}</span>` : ''}</span> `); const k = o.length; notes(i, false); extras(i); return o.length > k
+  }
+  const line = (from, level, first) => {
+    let i = from, num = first
+    while (true) {
+      let c = N[i].c; if (seen) c = c.filter(x => seen.has(x)); if (!c.length) return
+      num = move(c[0], num)
+      for (const v of c.slice(1)) { num = true; const r = !level; o.push(r ? '<div class="var">[ ' : `<span class="var">( `); move(v, true); line(v, level + 1, false); o.push(r ? ']</div>' : ') </span>') }
+      i = c[0]
+    }
+  }
+  notes(0, false); extras(0); line(0, 0, true)
+  const x = g.header; return `<div class="hd"><b>${esc(playersOf(x))}</b> ${x.result && x.result !== '*' ? esc(x.result) : ''}<div class="dim small">${esc([x.eco, x.event, x.site, x.round && `(${x.round})`, x.date, x.annotator && `[${x.annotator}]`].filter(Boolean).join('  '))}</div></div><div class="mv">${o.join('')}${seen ? '' : ` <b>${esc(x.result && x.result !== '*' ? x.result : '')}</b>`}</div>`
+}
+
+/** Opens whatever a person chose or dropped: a database, a DVD, an installer. */
+async function openPath(p, password) {
+  let r; try { r = password ? { installed: await A.install(p, password) } : await A.open(p) } catch (e) {
+    if (!/password/i.test(e.message)) throw e
+    const w = await askText(password ? 'That password does not fit. Try again.' : 'This database is protected by a password', '', 'Password'); return w ? openPath(p, w) : null
+  }
+  if (r.installed) { toast(r.installed.length === 1 ? 'Installed.' : `Installed ${r.installed.length} databases.`); if (r.installed[0]) A.openWindow('list', { db: r.installed[0] }); return r }
+  if (r.foreign) { if (await confirmBox('This is not a ChessBase installer', 'It is a program of its own. Run it only if you trust where it comes from.', 'Run It')) A.runForeign(r.foreign); return }
+  if (r.open) A.openWindow('list', { db: r.open }); return r
+}
+const openAny = async () => { const p = await A.chooseFile('any'); if (p) await openPath(p) }
+const installDVD = async () => { const w = await dialog('Install a DVD or a download', h('p', 'Choose the program you downloaded (.exe), or the disc or folder that holds the training. ChessAic Reader unpacks it for you; nothing else is installed.'), [['Cancel', null], ['Choose a Folder or Disc', 'dir'], ['Choose a File', 'exe', true]]); const p = w === 'dir' ? await A.chooseFolder() : w && await A.chooseFile('exe'); if (p) { toast('Installing. This can take a few minutes.'); await openPath(p) } }
+async function newDatabase() { const n = await askText('New Database', '', 'Name'); if (n) A.openWindow('list', { db: await A.newDatabase(n) }) }
+/** Lets a person pick one of the databases that can be written. */
+async function chooseDatabase(title, yes = 'Copy') {
+  const l = (await A.databases()).filter(d => d.kind === 'pgn'), mine = await A.myGames(); if (!l.some(d => d.path === mine)) l.unshift({ path: mine, name: 'My Games' })
+  const s = select([...l.map(d => [d.path, d.name]), ['+', 'New Database…']], mine); if (!await dialog(title, s, [['Cancel', false], [yes, true, true]])) return null
+  if (s.value !== '+') return s.value; const n = await askText('New Database', '', 'Name'); return n ? A.newDatabase(n) : null
+}
+async function onlineGames(name = pref('onlineName', ''), site = pref('onlineSite', 'Lichess')) {
+  const n = h('input', { value: name, placeholder: 'Player name' }), s = select(['Lichess', 'Chess.com'], site), c = select([['100', 'The last 100 games'], ['500', 'The last 500 games'], ['2000', 'The last 2,000 games']], '500')
+  if (!await dialog('Online Games', [h('p.dim', 'Gets the public games of any player. No sign-in is needed.'), field('Website', s), field('Name', n), field('How many', c)], [['Cancel', false], ['Get Games', () => n.value.trim() ? true : false, true]])) return
+  const who = n.value.trim(), max = +c.value; setPref('onlineName', who); setPref('onlineSite', s.value); toast('Getting the games…'); let pgn = ''
+  if (s.value === 'Lichess') pgn = await A.fetch('https://lichess.org/api/games/user/' + encodeURIComponent(who), { max, clocks: true, opening: true })
+  else { const l = JSON.parse(await A.fetch(`https://api.chess.com/pub/player/${encodeURIComponent(who.toLowerCase())}/games/archives`)).archives.reverse(); let k = 0; for (const u of l) { const g = JSON.parse(await A.fetch(u)).games.reverse().map(x => x.pgn).filter(Boolean); pgn += g.slice(0, max - k).join('\n\n') + '\n\n'; if ((k += g.length) >= max) break } }
+  if (!pgn.trim()) throw new Error('This player has no public games.')
+  const db = await A.newDatabase(`${who} (${s.value})`); await core('addPGN', { db, pgn }); A.openWindow('list', { db })
+}
+
+async function headerDialog(x) {
+  const i = {}, inp = (k, t, p) => field(t, i[k] = h('input', { value: x[k] || '', placeholder: p || '' })), res = select(['1-0', '0-1', '½-½', '*'], ['1-0', '0-1', '*'].includes(x.result) ? x.result : /½|1\/2/.test(x.result || '') ? '½-½' : '*')
+  if (!await dialog('Game Data', h('div', { style: 'columns:2;column-gap:28px;width:700px' }, inp('white', 'White', 'Last name, first name'), inp('black', 'Black'), inp('whiteElo', 'Elo White'), inp('blackElo', 'Elo Black'), field('Result', res), inp('eco', 'ECO'), inp('event', 'Tournament'), inp('site', 'Place'), inp('round', 'Round'), inp('date', 'Date', '2026.12.31'), inp('annotator', 'Annotator'), inp('source', 'Source'), inp('whiteTeam', 'White team'), inp('blackTeam', 'Black team')), [['Cancel', false], ['OK', true, true]])) return null
+  const r = { result: res.value }; for (const k in i) r[k] = /Elo/.test(k) ? parseInt(i[k].value) || 0 : i[k].value.trim(); return r
+}
+
+/** Sets up a position by hand; resolves with a FEN or null. */
+async function setupDialog(fen = START) {
+  const B = Board({ small: true }); let cells, chosen = 6, f; const s = {}, pal = h('div', { style: 'display:grid;grid-template-columns:44px 44px;gap:3px' }), text = h('input', { style: 'width:100%', onchange: () => load(text.value.trim()) })
+  const compose = () => { let p = ''; for (let r = 7; r >= 0; r--) { let e = 0; for (let c = 0; c < 8; c++) { const v = cells[c * 8 + r]; if (!v) { e++; continue } if (e) p += e; e = 0; const k = ' kqnbrp'[v & 7]; p += v > 8 ? k : k.toUpperCase() } if (e) p += e; if (r) p += '/' } const castle = ['K', 'Q', 'k', 'q'].filter(k => s[k].input.checked).join('') || '-', w = s.side.value; return `${p} ${w} ${castle} ${s.ep.value === '-' ? '-' : s.ep.value + (w === 'w' ? 6 : 3)} 0 ${parseInt(s.no.value) || 1}` }
+  const show = () => { f = compose(); B.set({ fen: f }, false); text.value = f }
+  function load(v) { const p = v.split(/\s+/); if ((p[0] || '').split('/').length !== 8) return toast('This is not a position (FEN).'); cells = readFEN(v); s.side.value = p[1] === 'b' ? 'b' : 'w'; for (const k of 'KQkq') s[k].input.checked = (p[2] || '').includes(k); s.ep.value = /^[a-h]/.test(p[3] || '') ? p[3][0] : '-'; s.no.value = p[5] || 1; show() }
+  s.side = select([['w', 'White'], ['b', 'Black']], 'w', show); for (const [k, t] of [['K', 'White 0-0'], ['Q', 'White 0-0-0'], ['k', 'Black 0-0'], ['q', 'Black 0-0-0']]) s[k] = box(t, false, show); s.ep = select(['-', ...'abcdefgh'], '-', show); s.no = h('input', { type: 'number', min: 1, value: 1, onchange: show })
+  const paint = () => pal.replaceChildren(...[1, 2, 5, 4, 3, 6].flatMap(k => [k, k + 8]).concat(0).map(p => h('button', { type: 'button', 'aria-label': p ? 'Piece' : 'Eraser', style: `width:44px;height:44px;border-radius:9px;display:grid;place-items:center;${chosen === p ? 'background:var(--sel)' : ''}`, onclick: () => { chosen = p; paint() } }, p ? h('span', { style: 'width:38px;height:38px', html: pieceSVG(p, pref('pieces', 'Classic')) }) : icon('trash')))); paint()
+  const brd = $('.brd', B.el), at = e => { const r = brd.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / r.width * 8), y = Math.floor((e.clientY - r.top) / r.height * 8); return x < 0 || y < 0 || x > 7 || y > 7 ? -1 : B.flipped ? (7 - x) * 8 + y : x * 8 + 7 - y }
+  let last = -1; const put = e => { const q = at(e); if (q < 0 || q === last) return; last = q; const v = e.buttons & 2 ? chosen ^ 8 : chosen; cells[q] = cells[q] === v && e.type === 'pointerdown' ? 0 : chosen ? v : 0; show() }
+  brd.addEventListener('pointerdown', e => { last = -1; put(e) }); brd.addEventListener('pointermove', e => { if (e.buttons) put(e) }); brd.addEventListener('contextmenu', e => e.preventDefault())
+  const body = h('div', { style: 'display:flex;gap:18px;width:720px' }, h('div', { style: 'width:400px;height:400px;flex:none' }, B.el), pal, h('div.col', { style: 'gap:7px' }, field('To move', s.side), s.K, s.Q, s.k, s.q, field('En passant file', s.ep), field('Move number', s.no), h('div.bar', btn('Start Position', () => load(START)), btn('Clear', () => { cells = Array(64).fill(0); for (const k of 'KQkq') s[k].input.checked = false; show() }), btn('Flip', () => B.flip())), h('small.dim', 'Click a square to place the piece, right-click for the other colour.')))
+  return dialog('Position Setup', [body, h('div', { style: 'margin-top:14px' }, text)], [['Cancel', null], ['OK', async () => { const l = await core('legal', { fen: compose() }); if (!cells.includes(1) || !cells.includes(9)) throw new Error('Each side needs a king.'); void l; return compose() }, true]], { ready: () => load(fen), focus: true, width: 780 })
+}
+
+function optionsDialog(changed = () => {}) {
+  const put = k => v => { setPref(k, v); if (k === 'noteSize') document.documentElement.style.setProperty('--note', v + 'px'); changed() }, sel = (t, k, l, d) => field(t, select(l, pref(k, d), put(k))), chk = (t, k, d) => h('div', { style: 'margin:7px 0' }, box(t, pref(k, d), put(k)))
+  return dialog('Options', h('div', { style: 'columns:2;column-gap:34px;width:680px' }, h('h2', 'Board'), sel('Colours', 'board', Object.keys(THEMES), 'Blue'), sel('Pieces', 'pieces', Object.keys(PIECES.styles), 'Classic'), chk('Coordinates', 'coords', true), chk('Slide the pieces', 'animate', true), chk('Show where a piece can go', 'hints', true), chk('One click plays the only move to a square', 'oneClick', false), chk('Sounds', 'sounds', false),
+    h('h2', { style: 'break-before:column' }, 'Text'), field('Language of comments', select(LANGS, pref('language', 0), v => put('language')(+v))), sel('Text size', 'noteSize', [[12.5, 'Small'], [14.5, 'Normal'], [16.5, 'Large'], [19, 'Very large']], 14.5), chk('Piece symbols in the moves', 'figurines', true), chk('Time used for each move', 'clocks', false), h('h2', 'Appearance'), field('Look', select([['system', 'Same as Windows'], ['light', 'Light'], ['dark', 'Dark']], pref('appearance', 'system'), v => A.appearance(v)))), [['Done', null, true]], { focus: true })
+}
+
+/** A list that follows a download or another long job. */
+function follow(ev, f) { let live = true; on(ev, d => live && f(d)); return () => live = false }
+async function engineDialog() {
+  const el = h('div', { style: 'width:600px' }), busy = {}
+  const draw = async () => { const l = await A.engines(), first = l.find(e => e.id === pref('engine') && e.program) || l.find(e => e.program); el.replaceChildren(...l.map(e => h('div.item', h('div', h('b', e.name, e === first && h('span.dim', '  used first')), h('span.dim', e.text), busy[e.id] != null && h('progress', { value: busy[e.id], max: 1, id: 'dl-' + e.id })), busy[e.id] != null ? btn('Cancel', () => A.stop('engine.' + e.id)) : e.program ? [e !== first && btn('Use First', () => { setPref('engine', e.id); draw() }), !e.builtIn && btn('Remove', async () => { await A.removeEngine(e.id); draw() })] : btn(`Install (${size(e.size)})`, async () => { busy[e.id] = 0; draw(); try { await A.installEngine(e.id); toast(e.name + ' is ready.') } finally { delete busy[e.id]; draw() } }, true)))) }
+  const off = [follow('download', d => { const id = d.key.replace('engine.', ''); if (busy[id] != null) { busy[id] = d.p; const p = document.getElementById('dl-' + id); if (p) p.value = d.p } }), follow('engines', draw)]; await draw()
+  const cores = await A.cores(), th = h('input', { type: 'number', min: 1, max: cores, value: pref('threads', Math.max(1, cores - 2)), onchange: () => setPref('threads', clamp(+th.value || 1, 1, cores)) }), hash = select([['64', '64 MB'], ['256', '256 MB'], ['1024', '1 GB'], ['4096', '4 GB']], String(pref('hash', 256)), v => setPref('hash', +v))
+  await dialog('Engine Management', [el, h('div.bar', { style: 'margin-top:16px;gap:26px' }, h('label.k', 'Processor cores ', th), h('label.k', 'Memory ', hash))], [['Create UCI Engine…', async () => { const p = await A.chooseFile('exe'); if (p) { await A.addEngine(p); toast('The engine was added.') } return false }], ['Done', null, true]], { focus: true }); off.forEach(f => f())
+}
+async function tablesDialog() {
+  const el = h('div', { style: 'width:560px' }); let now = null
+  const draw = async () => { const t = await A.tables(); el.replaceChildren(h('p.dim', 'Endgame tables know the perfect result of every position with few pieces. The engine and the board use them by themselves.'), ...t.parts.map(p => h('div.item', h('div', h('b', p.name), now === p.n ? h('progress', { id: 'dl-tb', value: 0, max: 1 }) : h('span.dim', p.done ? 'Ready' : size(p.size))), now === p.n ? btn('Cancel', () => A.stop('tables')) : !p.done && btn('Download', async () => { now = p.n; draw(); try { await A.getTables(p.n); toast('The endgame tables are ready.') } finally { now = null; draw() } }, true))), h('p.dim.small.mono', { style: 'margin-top:12px' }, t.folder)) }
+  const off = follow('download', d => { const p = document.getElementById('dl-tb'); if (d.key === 'tables' && p) p.value = d.p }); await draw()
+  await dialog('Endgame Tables', el, [['Use Another Folder…', async () => { const p = await A.chooseFolder(); if (p) { await A.tableFolder(p); await draw() } return false }], ['Done', null, true]], { focus: true }); off()
+}
+async function aboutDialog() { if (await dialog('ChessAic Reader ' + await A.about(), [h('p', 'Reads ChessBase databases and trainings, analyses, and trains.'), h('p.dim', 'Free and open source. ChessBase is a trademark of ChessBase GmbH, which has nothing to do with this app.')], [['Licences', 1], ['Close', null, true]]) === 1) A.notices() }
+const KEYS = [['← →', 'One move back or on'], ['↑ ↓', 'Five moves back or on'], ['Home, End', 'Start, end'], ['*', 'Replay the game'], ['F10, Ctrl F10', 'Next, previous game'], ['Ctrl S', 'Save the game'], ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl F', 'Flip the board, or search in a list'], ['Ctrl E', 'Engine on or off'], ['T', 'Show the threat'], ['Ctrl C, Ctrl V', 'Copy or paste a game'], ['Ctrl G', 'Go to move'], ['Delete', 'Delete the variation'], ['F11', 'Full screen']]
+const keysDialog = () => dialog('Keyboard', h('table.g', KEYS.map(([k, t]) => h('tr', h('td', h('b', k)), h('td', t)))))
+const helpMenu = [null, { t: 'Options…', i: 'gear', f: () => optionsDialog(() => dispatchEvent(new Event('look'))) }, { t: 'Engine Management…', i: 'chip', f: engineDialog }, { t: 'Endgame Tables…', i: 'db', f: tablesDialog }, null, { t: 'Keyboard…', i: 'info', f: keysDialog }, { t: 'About ChessAic Reader', i: 'info', f: aboutDialog }]
+/** Shows how far a long job in the core is, with a way to stop it. */
+async function busy(title, op, job) {
+  const p = h('progress', { max: 1 }), s = h('span.dim.small'), d = h('dialog', h('h1', title), p, h('div.end', s, h('button.btn', { type: 'button', onclick: () => { stopped = true; A.cancel(op) } }, 'Cancel'))); let stopped = false
+  const off = follow('progress', e => { if (e.op === op) { p.value = e.p; s.textContent = e.s || '' } }), t = setTimeout(() => { document.body.append(d); d.showModal() }, 350); d.addEventListener('cancel', e => e.preventDefault())
+  try { return await job(v => { p.value = v; return stopped }) } finally { clearTimeout(t); off(); d.remove() }
+}

@@ -24,7 +24,7 @@ class Core {
   constructor() { this.queue = []; this.last = 0; this.start() }
   start() {
     this.stop = new Int32Array(new SharedArrayBuffer(4)); this.now = null
-    this.w = new Worker(path.join(__dirname, 'worker.js'), { workerData: { stop: this.stop.buffer, openings: path.join(res, 'openings.tsv') }, stderr: true })
+    this.w = new Worker(path.join(__dirname, 'worker.js'), { workerData: { stop: this.stop.buffer, openings: path.join(res, 'openings.tsv'), cache: data('Indexes') }, stderr: true })
     this.w.on('message', m => {
       const n = this.now; if (!n || m.job !== n.job) return
       if (m.progress !== undefined) return n.onProgress?.(m.progress, m.what)
@@ -234,12 +234,15 @@ const calls = {
   chooseFile: async (w, kind) => (await dialog.showOpenDialog(w, { properties: ['openFile'], filters: [...filters[kind] || filters.any, { name: 'All files', extensions: ['*'] }] })).filePaths[0],
   chooseFolder: async w => (await dialog.showOpenDialog(w, { properties: ['openDirectory'] })).filePaths[0],
   chooseSave: async (w, name) => (await dialog.showSaveDialog(w, { defaultPath: name, filters: filters.pgn })).filePath,
+  exportText: async (w, name, text) => { const p = (await dialog.showSaveDialog(w, { defaultPath: name })).filePath; if (p) fs.writeFileSync(p, text); return !!p },
   engines: () => engineList(), installEngine, stop: (w, key) => jobs.get(key)?.abort(),
   removeEngine: async (w, id) => { if ((settings.engines || []).some(e => e.id === id)) set('engines', settings.engines.filter(e => e.id !== id)); else await fsp.rm(data('Engines', id), { recursive: true, force: true }); tell('engines') },
   addEngine: async (w, p) => { const n = await engines.test(p); if (!n) fail('This program is not a chess engine (UCI).'); set('engines', [...settings.engines || [], { id: 'own-' + Date.now(), name: n, text: 'Added by you.', program: p }]); tell('engines') },
   engineOpen: (w, id) => { const e = engineList().find(x => x.id === id && x.program) || engineList().find(x => x.program); if (!e) return null; const n = engines.open(e.program, (i, l) => send(w, 'engine', { i, l }), i => send(w, 'engineEnd', i)); (w.engines ??= []).push(n); return { i: n, name: e.name, id: e.id } },
   engineSend: (w, i, s) => engines.send(i, s), engineClose: (w, i) => engines.close(i), cores: () => require('node:os').availableParallelism(),
   tables, getTables, tableFolder: async (w, p) => { set('tables', p); await openTables() },
+  places: () => [...['Desktop', 'Documents', 'Downloads'].map(n => [n, app.getPath(n.toLowerCase())]), ...(process.platform === 'win32' ? 'DEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(c => c + ':\\').filter(exists).map(p => ['Drive ' + p[0], p]) : [])],
+  browse: (w, d) => fs.readdirSync(d, { withFileTypes: true }).filter(e => !e.name.startsWith('.') && !e.name.startsWith('$')).map(e => ({ name: e.name, path: path.join(d, e.name), dir: e.isDirectory(), kind: ext(e.name) })).filter(e => e.dir || DB.concat('cbv', 'cbz', 'exe').includes(e.kind)).sort((a, b) => b.dir - a.dir || a.name.localeCompare(b.name)),
   media, folderFiles: (w, d) => exists(d) ? fs.readdirSync(d) : [],
   fetch: async (w, u, q) => { const x = new URL(u); if (x.protocol !== 'https:' || !HOSTS.includes(x.host)) fail('Unknown address'); for (const k in q) x.searchParams.set(k, q[k]); const r = await net.fetch(x.href, { headers: { Accept: u.includes('/api/games/') ? 'application/x-chess-pgn' : 'application/json' } }); if (!r.ok) fail(r.status === 404 ? 'Nothing was found under this name.' : r.status === 401 || r.status === 403 ? 'The server needs a sign-in for this.' : 'The server is busy. Try again in a minute.'); return r.text() },
   dirty: (w, d) => { w.dirty = d }, closeNow: w => { w.sure = true; w.close() }, title: (w, t) => w.setTitle(t), print: w => new Promise(y => w.webContents.print({ printBackground: true }, () => y())), fullScreen: w => w.setFullScreen(!w.isFullScreen()),

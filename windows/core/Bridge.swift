@@ -60,7 +60,7 @@ func open(_ j: J, _ k: String = "db") throws -> Open {
     return o
 }
 func positions(_ o: Open) -> Positions? {
-    if o.index == nil { o.index = Positions(o.db, cancelled: cancelled) }
+    if o.index == nil { o.index = Positions.of(o.db, path: dbs.first { $0.value === o }?.key ?? "", folder: ProcessInfo.processInfo.environment["CHESSAIC_CACHE"].map { URL(fileURLWithPath: $0) }, cancelled: cancelled, progress: { progress($0, "games") }) }
     return stopped ? nil : o.index
 }
 func pgnDB(_ j: J, _ k: String = "db") throws -> PGNDatabase {
@@ -412,7 +412,7 @@ nonisolated(unsafe) let ops: [String: (J) throws -> Any] = [
         o.views["reference"] = r.games
         return ["moves": r.moves.map { json($0, p) }, "games": r.games.count, "all": Array(r.games.prefix(2000))] as J
     },
-    "similar": { j in try similar(try open(j).db, try pos(j), least: j["least"] == nil ? 0.7 : j.d("least"), limit: 200, cancelled: cancelled).map { ["game": $0.game, "node": $0.node, "score": $0.score, "flipped": $0.flipped, "fen": $0.position.fen] as J } },
+    "similar": { j in try similar(try open(j).db, try pos(j), least: j["least"] == nil ? 0.7 : j.d("least"), limit: 200, cancelled: cancelled, progress: { progress($0, "games") }).map { ["game": $0.game, "node": $0.node, "score": $0.score, "flipped": $0.flipped, "fen": $0.position.fen] as J } },
     "novelty": { j in
         guard let g = PGN.parse(j.s("pgn")).first else { return [:] as J }
         let o = try open(j); guard let n = novelty(g, in: o.db, index: positions(o), cancelled: cancelled) else { throw Cancelled() }

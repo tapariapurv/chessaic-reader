@@ -55,6 +55,8 @@ public func selfTestTools() throws -> [String] {
     var fast = Header(); fast.extra = [("TimeControl", "180+2")]; var slow = fast; slow.extra = [("TimeControl", "40/5400+30:1800+30")]
     ok(Speed.of(fast) == .blitz && Speed.of(slow) == .classical, "time control")
     if let x = Positions(db) {
+        let f = FileManager.default.temporaryDirectory.appendingPathComponent("chessaic-test.positions"); try? x.write(to: f, stamp: [1, 2])
+        ok(Positions(file: f, stamp: [1, 2])?.find(.start).count == x.find(.start).count && Positions(file: f, stamp: [1, 3]) == nil, "index on disk"); try? FileManager.default.removeItem(at: f)
         var q = Position.start, same = true
         for s in ["e4", "e5", "Nf3", "Nc6", "Bb5"] { let (a, b) = (reference(db, q), reference(db, q, in: x)); same = same && a.games == b.games && a.moves.map(\.move) == b.moves.map(\.move); if let m = q.parseSAN(s) { q.apply(m) } }
         let n = novelty(try! db.game(0), in: db), m = novelty(try! db.game(0), in: db, index: x)
