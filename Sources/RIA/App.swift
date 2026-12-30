@@ -21,6 +21,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         UserDefaults.standard.register(defaults: ["figurines": true, "coordinates": true, "showLast": true, "textSize": 14.0, "multipv": 1, "folders": true])
         NSApp.setActivationPolicy(.regular)
         if let u = Bundle.main.url(forResource: "openings", withExtension: "tsv"), let t = try? String(contentsOf: u, encoding: .utf8) { Openings.load(t) }
+        TableStore.shared.open()
         // Started in the background, macOS may open no window at all.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { if !NSApp.windows.contains(where: { $0.isVisible || $0.isMiniaturized }) { Go.database() } }
         // ChessBase habits: outside the board and text fields, Ctrl with a letter does what ⌘ with it does.
@@ -118,7 +119,7 @@ enum Dialog: String, Identifiable { case header, setup, goto, before, after, eng
 
 /// One board window.
 @MainActor @Observable final class WindowState {
-    static let tabs = ["Notation", "Review", "Table", "Training", "Score sheet", "Openings Book", "Online", "Reference"]
+    static let tabs = ["Notation", "Review", "Table", "Training", "Score sheet", "Openings Book", "Online", "Reference", "Plans", "Monte Carlo"]
     let session = Session()
     private(set) var model: DatabaseModel?
     var dialog: Dialog?
@@ -284,6 +285,8 @@ struct Commands: SwiftUI.Commands {
                 Divider(); Button("Open Repertoire") { Go.report(.repertoire(black: false)) }.keyboardShortcut("t", modifiers: [.command, .shift])
             }
             Button("Get Engines…") { w?.dialog = .engines }.disabled(s == nil)
+            Button("Plans in Words") { w?.tab = "Plans" }.keyboardShortcut("p", modifiers: [.command, .option]).disabled(w == nil)
+            Button("Monte Carlo") { w?.tab = "Monte Carlo" }.disabled(w == nil)
             Button("Default Kibitzer") { s?.toggleKibitzer() }.keyboardShortcut("k").disabled(s == nil)
             Button("Remove All Kibitzers") { s?.removeKibitzers() }.disabled(s?.kibitzers.isEmpty != false)
         }

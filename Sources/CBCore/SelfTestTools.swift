@@ -107,5 +107,33 @@ public func selfTestTools() throws -> [String] {
     let many = try! base((0..<40).map { ("[White \"A\($0)\"]", $0 % 2 == 0 ? "1. e4 e5 2. Nf3 *" : "1. e4 c5 2. Nf3 *") }, "gaps")
     let gaps = Repertoire.gaps(g("1. e4 c5 2. Nf3 *", h("", "")), black: false, in: Positions(many)!)
     ok(gaps.count == 1 && gaps[0].move.uci == "e7e5" && gaps[0].games == 20 && gaps[0].share == 0.5, "repertoire gaps \(gaps.count)")
+    // Ideas: what a trainer would say about well-known structures
+    func ideas(_ fen: String) -> Ideas { Ideas(Position(fen: fen)!, limit: 20) }
+    let french = ideas("rnbqkbnr/pp3ppp/4p3/2ppP3/3P4/8/PPP2PPP/RNBQKBNR w KQkq - 0 4"), indian = ideas("r1bq1rk1/pppnn1bp/3p2p1/3Ppp2/2P1P3/2N2N2/PP2BPPP/R1BQ1RK1 w - - 0 10")
+    ok(french.white.contains { $0.contains("point to the kingside") } && french.black.contains { $0.contains("chain with f6") }, "ideas, French \(french)")
+    ok(indian.white.contains { $0.contains("queenside") && $0.contains("c5") }, "ideas, King's Indian \(indian)")
+    let ending = ideas("8/5pk1/8/1P6/8/8/5PP1/R5K1 w - - 0 40")
+    ok(ending.white.contains { $0.contains("passed pawn on b5") } && ending.black.contains { $0.contains("Hold up the passed pawn on b5, best with a piece on b6") }, "ideas, passed pawn \(ending)")
+    // A playout ends by mate, repetition and a decided score
+    var mate = Playout(Position(fen: "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1")!)
+    mate.play([(mate.position.parseUCI("a1a8")!, 9999)], roll: 0)
+    ok(mate.result == 1, "playout mate")
+    var shuffle = Playout(.start)
+    for m in ["g1f3", "g8f6", "f3g1", "f6g8", "g1f3", "g8f6", "f3g1", "f6g8"] { shuffle.play([(shuffle.position.parseUCI(m)!, 0)], roll: 0.5) }
+    ok(shuffle.result == 0, "playout repetition")
+    var picks = Set<String>()
+    for r in stride(from: 0.0, to: 1, by: 0.05) { var x = Playout(.start); x.play([(x.position.parseUCI("e2e4")!, 30), (x.position.parseUCI("d2d4")!, 25), (x.position.parseUCI("g2g4")!, -120)], roll: r); picks.insert(x.moves[0].uci) }
+    ok(picks == ["e2e4", "d2d4"], "playout picks \(picks)")
+    // Endgame tables, when a folder with the 3 and 4 piece ones is given
+    if let d = ProcessInfo.processInfo.environment["RIA_SYZYGY"] {
+        ok(Tablebase.open(d) >= 4, "tables open")
+        for (fen, r) in [("8/8/8/4k3/8/8/4P3/4K3 w - - 0 1", 0), ("8/8/8/8/4k3/8/4P3/4K3 b - - 0 1", 0), ("4k3/8/4K3/4P3/8/8/8/8 w - - 0 1", 1), ("4k3/8/4K3/4P3/8/8/8/8 b - - 0 1", -1), ("8/8/8/8/8/2k5/1q6/K7 w - - 0 1", -9), ("8/8/8/2k5/3Pp3/8/8/4K3 b - d3 0 1", 0)] {
+            let p = Position(fen: fen)!
+            if r != -9 { ok(Tablebase.result(p) == r, "table \(fen) \(String(describing: Tablebase.result(p)))") }
+            guard let l = Tablebase.moves(p) else { ok(p.legalMoves().isEmpty, "table moves \(fen)"); continue }
+            ok(l.count == p.legalMoves().count && l[0].result == Tablebase.result(p), "table moves \(fen) \(l.count)")
+            for e in l { if let next = Tablebase.result(p.after(e.move)) { ok(e.result == -next, "table \(fen) \(e.move.uci)") } }
+        }
+    }
     return bad
 }

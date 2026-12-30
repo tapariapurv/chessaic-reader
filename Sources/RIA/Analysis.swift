@@ -200,6 +200,9 @@ struct OnlinePanel: View {
     }
     /// Endgame tables for seven pieces or fewer, else the evaluation others have already computed.
     private func evaluate(_ p: Position) async -> String {
+        if let t = Tablebase.moves(p)?.first {
+            return "Endgame table: \(t.result == 0 ? "Draw" : (t.result > 0) == p.black ? "Black wins" : "White wins"), best is \(p.san(t.move, figurines: true))"
+        }
         if (0..<64).filter({ p.board[$0] != 0 }).count <= 7 {
             guard let d = try? await Online.get("https://tablebase.lichess.ovh/standard", ["fen": p.fen]), let t = try? JSONDecoder().decode(Online.Table.self, from: d) else { return "" }
             let side = p.black ? "Black" : "White", other = p.black ? "White" : "Black"

@@ -109,6 +109,8 @@ private struct BoardBody: View {
         Group_("Position") {
             Big(Act("Kibitzer", "cpu.fill", lit: !s.kibitzers.isEmpty) { s.toggleKibitzer() })
             Big(Act("Show Threat", "exclamationmark.triangle.fill", .cbGold, on: !s.kibitzers.isEmpty, lit: s.kibitzers.first?.threat == true) { s.kibitzers.first?.threat.toggle() })
+            Big(Act("Plans", "lightbulb.fill", .cbGold, lit: w.tab == "Plans") { w.tab = "Plans" })
+            Big(Act("Monte Carlo", "dice.fill", .cbGreen, lit: w.tab == "Monte Carlo") { w.tab = "Monte Carlo" })
         }
         Group_("Openings") {
             Big(Act("Online Database", "globe", lit: w.tab == "Online") { w.tab = "Online" }); Big(Act("Openings Book", "book.closed.fill", .cbGold, lit: w.tab == "Openings Book") { w.tab = "Openings Book" })
@@ -206,6 +208,8 @@ private struct BoardBody: View {
             case "Online": OnlinePanel(session: s)
             case "Reference": if let m = w.model ?? s.database { ReferencePanel(w: w, own: m) } else { ReferencePanel(w: w, own: nil) }
             case "Review": ReviewPanel(session: s)
+            case "Plans": PlansPanel(session: s)
+            case "Monte Carlo": MonteCarloPanel(session: s)
             case "Table": heading; Sheet(s: s, written: false)
             case "Score sheet": heading; Sheet(s: s, written: true)
             default:
