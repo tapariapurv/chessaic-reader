@@ -93,8 +93,8 @@ public func selfTest() throws -> [String] {
     // An engine archive with the program one folder down.
     let inner = dir.appendingPathComponent("pack/stockfish"), tgz = dir.appendingPathComponent("e.tar.gz")
     try FileManager.default.createDirectory(at: inner, withIntermediateDirectories: true)
-    try "#!/bin/sh\n".write(to: inner.appendingPathComponent("stockfish-x"), atomically: true, encoding: .utf8)
-    try "text".write(to: inner.appendingPathComponent("stockfish.txt"), atomically: true, encoding: .utf8)
+    try "#!/bin/sh\n".write(to: inner.appendingPathComponent("stockfish-x"), atomically: false, encoding: .utf8)
+    try "text".write(to: inner.appendingPathComponent("stockfish.txt"), atomically: false, encoding: .utf8)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: inner.appendingPathComponent("stockfish-x").path)
     let tar = Process(); tar.executableURL = URL(fileURLWithPath: "/usr/bin/tar"); tar.arguments = ["-czf", tgz.path, "-C", dir.appendingPathComponent("pack").path, "stockfish"]
     try tar.run(); tar.waitUntilExit()

@@ -1,0 +1,264 @@
+const { app, BrowserWindow, ipcMain, dialog, shell, protocol, net, Menu, clipboard, nativeTheme } = require('electron')
+const { Worker } = require('node:worker_threads'), { spawn } = require('node:child_process')
+const fs = require('node:fs'), fsp = fs.promises, path = require('node:path'), crypto = require('node:crypto')
+const { Readable } = require('node:stream'), engines = require('./engines')
+
+if (process.env.CHESSAIC_DATA) app.setPath('userData', process.env.CHESSAIC_DATA)   // for tests
+else if (!app.requestSingleInstanceLock()) app.exit()
+const res = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..', '..', 'Resources')
+const bundled = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..', 'bundle')
+const data = (...p) => path.join(app.getPath('userData'), ...p), library = (...p) => data('Library', ...p)
+const exists = p => fs.existsSync(p), ext = p => path.extname(p).slice(1).toLowerCase(), stem = p => path.basename(p, path.extname(p))
+const fail = s => { throw new Error(s) }
+
+// MARK: Settings
+
+let settings = {}
+try { settings = JSON.parse(fs.readFileSync(data('settings.json'), 'utf8')) } catch {}
+function set(k, v) { settings[k] = v; writeSafely(data('settings.json'), JSON.stringify(settings, null, 1)); tell('settings', settings) }
+function writeSafely(p, s) { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p + '.new', s); fs.renameSync(p + '.new', p) }
+
+// MARK: The core, on two threads: one answers the boards at once, the other does the long work
+
+class Core {
+  constructor() { this.queue = []; this.last = 0; this.start() }
+  start() {
+    this.stop = new Int32Array(new SharedArrayBuffer(4)); this.now = null
+    this.w = new Worker(path.join(__dirname, 'worker.js'), { workerData: { stop: this.stop.buffer, openings: path.join(res, 'openings.tsv') }, stderr: true })
+    this.w.on('message', m => {
+      const n = this.now; if (!n || m.job !== n.job) return
+      if (m.progress !== undefined) return n.onProgress?.(m.progress, m.what)
+      this.now = null
+      m.cancelled ? n.no(new Error('cancelled')) : m.error ? n.no(new Error(m.error)) : n.yes(m.ok)
+      if (m.dead) { this.w.terminate(); this.start() }
+      this.next()
+    })
+    this.w.on('error', e => { this.now?.no(e); this.start(); this.next() })
+  }
+  next() { if (!this.now && (this.now = this.queue.shift())) this.w.postMessage({ job: this.now.job, j: this.now.j }) }
+  /** A new request with the same tag replaces the earlier one. */
+  call(j, tag, onProgress) { if (tag) this.cancel(tag); return new Promise((yes, no) => { this.queue.push({ job: ++this.last, j, tag, onProgress, yes, no }); this.next() }) }
+  cancel(tag) {
+    this.queue = this.queue.filter(q => q.tag !== tag || (q.no(new Error('cancelled')), false))
+    if (this.now?.tag === tag) Atomics.store(this.stop, 0, this.now.job)
+  }
+}
+const live = new Core(), heavy = new Core()
+const LONG = new Set(['similar', 'novelty', 'openingReport', 'style', 'identify', 'duplicates', 'gaps', 'install', 'export', 'reference', 'search', 'merge'])
+const WRITES = { deleteGames: 'db', rename: 'db', addPGN: 'db', repertoireAdd: 'db', export: 'to' }
+async function core(w, j) {
+  if (j.op === 'search') {   // a search through the moves: the long thread finds the games, the live one keeps the list
+    await heavy.call({ ...j, op: 'view', key: j.key + w.id }, 'search' + w.id, (p, s) => send(w, 'progress', { op: 'search', p, s }))
+    const ids = await heavy.call({ op: 'ids', db: j.db, key: j.key + w.id })
+    return live.call({ ...j, op: 'view', query: {}, tab: '', pick: '', ids })
+  }
+  const long = LONG.has(j.op) && j.op !== 'merge' || j.op === 'groups' && /themes|endgames/.test(j.tab)
+  const r = await (long ? heavy : live).call(j, long && j.op !== 'export' ? j.op + w.id : null, long ? (p, s) => send(w, 'progress', { op: j.op, p, s }) : null)
+  const changed = WRITES[j.op] ? j[WRITES[j.op]] : j.op === 'save' ? r.db : null
+  if (changed) { for (const c of [live, heavy]) await c.call({ op: 'close', db: changed }); tell('changed', changed) }
+  return r
+}
+
+// MARK: Windows
+
+const windows = new Map()
+const send = (w, name, d) => { if (!w.isDestroyed()) w.webContents.send('event', name, d) }
+const tell = (name, d) => BrowserWindow.getAllWindows().forEach(w => send(w, name, d))
+function openWindow(kind, arg = {}) {
+  const key = kind === 'database' ? kind : kind === 'list' ? kind + arg.db : null, old = key && windows.get(key)
+  if (old && !old.isDestroyed()) { old.show(); old.focus(); return }
+  const size = settings['size.' + kind] || { database: [1180, 760], list: [1240, 780], board: [1360, 860], report: [1040, 800] }[kind]
+  const w = new BrowserWindow({ width: size[0], height: size[1], minWidth: 760, minHeight: 520, show: false, title: 'ChessAic Reader', icon: exists(path.join(bundled, 'icon.png')) ? path.join(bundled, 'icon.png') : undefined,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1c1d20' : '#f3f4f7', titleBarStyle: 'hidden', titleBarOverlay: overlay(),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: false, contextIsolation: true, spellcheck: false } })
+  if (key) windows.set(key, w)
+  w.once('ready-to-show', () => w.show())
+  w.on('resized', () => { settings['size.' + kind] = w.getSize(); writeSafely(data('settings.json'), JSON.stringify(settings, null, 1)) })
+  w.on('close', e => { if (w.dirty && !w.sure) { e.preventDefault(); send(w, 'closing') } })
+  w.on('closed', () => { (w.engines || []).forEach(engines.close); if (key) windows.delete(key) })
+  w.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' } })
+  w.webContents.on('will-navigate', e => e.preventDefault())
+  if (process.env.CHESSAIC_LOG) w.webContents.on('console-message', e => { if (e.level !== 'debug') console.log(`[${kind}]`, e.message, e.lineNumber) })
+  w.loadFile(path.join(__dirname, 'ui', 'index.html'), { query: { kind, arg: JSON.stringify(arg) } })
+  return w
+}
+const overlay = () => ({ color: '#00000000', symbolColor: nativeTheme.shouldUseDarkColors ? '#e8e9ec' : '#3a3d44', height: 40 })
+nativeTheme.on('updated', () => BrowserWindow.getAllWindows().forEach(w => { try { w.setTitleBarOverlay(overlay()) } catch {} }))
+
+// MARK: Library
+
+const DB = ['cbh', 'pgn', 'ctg']
+async function walk(dir, f, depth = 6) {
+  let l = []; try { l = await fsp.readdir(dir, { withFileTypes: true }) } catch { return }
+  for (const e of l) { const p = path.join(dir, e.name); if (e.isDirectory()) { if (depth && e.name !== 'Original videos' && !e.name.startsWith('Installing-')) await walk(p, f, depth - 1) } else f(p) }
+}
+const myGames = () => library('My Games.pgn'), repertoire = black => library((black ? 'Black' : 'White') + ' Repertoire.pgn')
+async function databases() {
+  const l = [myGames(), repertoire(false), repertoire(true)].filter(exists), own = new Set(l)
+  await walk(library(), p => { if (DB.includes(ext(p)) && !own.has(p)) l.push(p) })
+  for (const p of settings.linked || []) if (exists(p) && !l.includes(p)) l.push(p)
+  return l.map((p, i) => { const s = fs.statSync(p); return { path: p, name: stem(p), kind: ext(p), size: s.size, at: s.mtimeMs, folder: path.relative(library(), path.dirname(p)).split(path.sep)[0] || '', outside: !p.startsWith(library()), own: own.has(p) } })
+}
+const free = p => { if (!exists(p)) return p; const e = path.extname(p), b = p.slice(0, p.length - e.length); let n = 2; while (exists(`${b} ${n}${e}`)) n++; return `${b} ${n}${e}` }
+async function family(p) {   // all files that make up one database
+  const s = stem(p).toLowerCase(), all = await fsp.readdir(path.dirname(p)), only = ext(p) === 'pgn' ? ['pgn'] : ext(p) === 'ctg' ? ['ctg', 'cto', 'ctb'] : null
+  return all.filter(n => stem(n).toLowerCase() === s && (only ? only.includes(ext(n)) : !['exe', 'pgn', 'cbv', 'ctg'].includes(ext(n)))).map(n => path.join(path.dirname(p), n))
+}
+async function install(w, p, password) {
+  const progress = (d, s) => send(w, 'progress', { op: 'install', p: d, s })
+  if ((await fsp.stat(p)).isDirectory()) {
+    const f = []; await walk(p, x => f.push(x))
+    const pick = l => f.filter(x => l.includes(ext(x)))
+    const all = pick(['cbh', 'pgn', 'ctg']).length ? pick(['cbh', 'pgn', 'ctg']) : pick(['cbv', 'cbz']).length ? pick(['cbv', 'cbz']) : pick(['exe'])
+    if (!all.length) fail('No databases or trainers were found in this folder.')
+    const out = []; let foreign
+    for (const x of all) { const r = await install(w, x, password); r.foreign ? foreign = r : out.push(...r.installed) }
+    return out.length ? { installed: out } : foreign
+  }
+  const stage = library('Installing-' + crypto.randomUUID()); await fsp.mkdir(stage, { recursive: true })
+  try {
+    if (['exe', 'cbv', 'cbz'].includes(ext(p))) {
+      try { await heavy.call({ op: 'install', path: p, to: stage, password }, 'install' + w.id, progress) } catch (e) { if (e.message === 'foreign') return { foreign: p }; throw e }
+      const inner = []; await walk(stage, x => { if (['cbv', 'cbz'].includes(ext(x))) inner.push(x) })
+      for (const x of inner) { await heavy.call({ op: 'install', path: x, to: path.dirname(x), password }, 'install' + w.id, progress); await fsp.rm(x) }
+    } else if (DB.includes(ext(p))) {
+      const l = await family(p); let n = 0
+      for (const x of l) { progress(n++ / l.length, path.basename(x)); await fsp.cp(x, path.join(stage, path.basename(x)), { recursive: true }) }
+    } else fail('This kind of file cannot be installed. Choose a setup program, an archive (.cbv) or a database.')
+    const found = []; await walk(stage, x => { if (DB.includes(ext(x))) found.push(x) })
+    if (!found.length) fail('Nothing that can be opened was found inside.')
+    const to = free(library(stem(found[0]))); await fsp.rename(stage, to)
+    tell('library'); return { installed: found.map(x => path.join(to, path.relative(stage, x))) }
+  } finally { await fsp.rm(stage, { recursive: true, force: true }) }
+}
+
+// MARK: Downloads, checked before use
+
+const jobs = new Map()
+async function download({ url, size, sha }, to, onBytes = () => {}, signal) {
+  await fsp.mkdir(path.dirname(to), { recursive: true })
+  const part = to + '.part', hash = crypto.createHash('sha256'); let n = 0
+  const r = await net.fetch(url, { signal }); if (!r.ok) fail('The download did not start. Try again later.')
+  const f = await fsp.open(part, 'w')
+  try { for await (const c of r.body) { hash.update(c); await f.write(c); n += c.length; onBytes(c.length) } } finally { await f.close() }
+  if (n !== size || hash.digest('hex') !== sha) { await fsp.rm(part, { force: true }); fail('The download was damaged and has been removed. Try again.') }
+  await fsp.rename(part, to)
+}
+async function busy(w, key, f) {   // one download of a kind at a time, with progress and a way to stop it
+  if (jobs.has(key)) return; const a = new AbortController(); jobs.set(key, a)
+  try { return await f(a.signal, (p, s) => tell('download', { key, p, s })) } catch (e) { if (a.signal.aborted) return; throw e } finally { jobs.delete(key); tell('download', { key, done: true }) }
+}
+const run = (cmd, args) => new Promise((yes, no) => spawn(cmd, args, { windowsHide: true, stdio: 'ignore' }).on('error', no).on('exit', c => c ? no(new Error('The file could not be unpacked.')) : yes()))
+function engineList() {
+  const l = engines.catalogue.map(e => { const at = path.join(data('Engines', e.id), 'program.txt'); return { id: e.id, name: e.name, text: e.text, size: e.get[0].size, program: exists(at) ? fs.readFileSync(at, 'utf8') : null } })
+  const own = path.join(bundled, 'stockfish', process.platform === 'win32' ? 'stockfish.exe' : 'stockfish')
+  if (!l[0].program && exists(own)) { l[0].program = own; l[0].builtIn = true }
+  return [...l, ...(settings.engines || []).map(e => ({ ...e, own: true }))]
+}
+const installEngine = (w, id) => busy(w, 'engine.' + id, async (signal, progress) => {
+  const e = engines.catalogue.find(x => x.id === id), dir = data('Engines', id)
+  for (const g of e.get) {
+    await fsp.rm(dir, { recursive: true, force: true }); let n = 0; const f = path.join(dir, g.file)
+    await download(g, f, b => progress((n += b) / g.size), signal)
+    let program = f
+    if (ext(f) === 'zip') { await run(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe'), ['-xf', f, '-C', dir]); await fsp.rm(f); program = null; await walk(dir, x => { if (ext(x) === 'exe') program ??= x }) }
+    if (program && await engines.test(program)) { fs.writeFileSync(path.join(dir, 'program.txt'), program); return tell('engines') }
+  }
+  await fsp.rm(dir, { recursive: true, force: true }); fail(e.name + ' does not run on this computer. Its processor is too old for it.')
+})
+
+// Endgame tables
+const tableFolder = () => settings.tables || data('Endgame Tables')
+const tableFiles = () => fs.readFileSync(path.join(res, 'syzygy.tsv'), 'utf8').trim().split('\n').map(l => { const [name, size, sha] = l.split('\t'); return { name, size: +size, sha, part: name.split('.')[0].replace('v', '').length < 5 ? 4 : 5 } })
+const tables = () => { const l = tableFiles(); return { folder: tableFolder(), parts: [4, 5].map(n => { const f = l.filter(x => x.part === n), have = f.filter(x => exists(path.join(tableFolder(), x.name))); return { n, name: n === 4 ? 'Up to 4 pieces' : '5 pieces', size: f.reduce((a, x) => a + x.size, 0), done: have.length === f.length } }) } }
+const openTables = () => live.call({ op: 'tables', path: tableFolder() }).catch(() => 0)
+const getTables = (w, n) => busy(w, 'tables', async (signal, progress) => {
+  const l = tableFiles().filter(x => x.part <= n && !exists(path.join(tableFolder(), x.name))), all = l.reduce((a, x) => a + x.size, 0); let got = 0
+  await Promise.all([1, 2, 3, 4].map(async () => { let x; while ((x = l.shift())) await download({ ...x, url: `https://tablebase.lichess.ovh/tables/standard/3-4-5-${x.name.endsWith('w') ? 'wdl' : 'dtz'}/${x.name}` }, path.join(tableFolder(), x.name), b => progress((got += b) / all), signal) }))
+  await openTables()
+})
+
+// MARK: Videos and sounds. Windows Media files are converted once, then kept
+
+const converting = new Map()
+async function media(w, p) {
+  if (!exists(p)) { const d = path.dirname(p), n = path.basename(p).toLowerCase(), f = exists(d) && fs.readdirSync(d).find(x => x.toLowerCase() === n); if (!f) return null; p = path.join(d, f) }
+  if (!['wmv', 'wma', 'avi', 'asf', 'mpg', 'mpeg'].includes(ext(p))) return 'media://file/' + encodeURIComponent(p)
+  const to = data('Converted Videos', `${stem(p)}-${fs.statSync(p).size}.webm`), done = 'media://file/' + encodeURIComponent(to)
+  if (exists(to)) return done
+  if (!converting.has(to)) converting.set(to, (async () => {
+    const seconds = duration(p), part = to + '.part'; fs.mkdirSync(path.dirname(to), { recursive: true })
+    const tool = process.platform === 'win32' ? path.join(bundled, 'ffmpeg', 'ffmpeg.exe') : process.env.CHESSAIC_FFMPEG || 'ffmpeg'
+    const a = ['-nostdin', '-v', 'error', '-stats_period', '0.3', '-progress', 'pipe:1', '-i', p, '-c:v', 'libvpx', '-deadline', 'realtime', '-cpu-used', '5', '-b:v', '1800k', '-g', '60', '-c:a', 'libopus', '-b:a', '96k', '-f', 'webm', '-y', part]
+    await new Promise((yes, no) => {
+      const c = spawn(tool, a, { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+      c.stdout.on('data', d => { const m = /out_time_us=(\d+)/.exec(d); if (m) tell('converting', { path: p, p: seconds ? Math.min(1, m[1] / 1e6 / seconds) : 0 }) })
+      c.on('error', () => no(new Error('The video could not be converted.'))).on('exit', k => k ? no(new Error('The video could not be converted.')) : yes()); app.once('will-quit', () => c.kill())
+    })
+    fs.renameSync(part, to)
+  })().finally(() => converting.delete(to)))
+  await converting.get(to); return done
+}
+function duration(p) {   // from the File Properties object of a Windows Media file
+  const b = Buffer.alloc(65536), f = fs.openSync(p, 'r'); try { fs.readSync(f, b, 0, b.length, 0) } finally { fs.closeSync(f) }
+  const i = b.indexOf(Buffer.from('a1dcab8c47a9cf118ee400c00c205365', 'hex')); return i < 0 || i + 88 > b.length ? 0 : Number(b.readBigUInt64LE(i + 64)) / 1e7 - Number(b.readBigUInt64LE(i + 80)) / 1e3
+}
+protocol.registerSchemesAsPrivileged([{ scheme: 'media', privileges: { stream: true, supportFetchAPI: true } }])
+const TYPES = { webm: 'video/webm', mp4: 'video/mp4', m4a: 'audio/mp4', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp' }
+function serve(req) {   // with ranges, so that jumping in a video works
+  const p = decodeURIComponent(new URL(req.url).pathname.slice(1)), type = TYPES[ext(p)]
+  if (!type || !exists(p)) return new Response(null, { status: 404 })
+  const size = fs.statSync(p).size, m = /bytes=(\d+)-(\d*)/.exec(req.headers.get('range') || ''), a = m ? +m[1] : 0, b = m && m[2] ? Math.min(+m[2], size - 1) : size - 1
+  if (a > b) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } })
+  return new Response(Readable.toWeb(fs.createReadStream(p, { start: a, end: b })), { status: m ? 206 : 200, headers: { 'Content-Type': type, 'Content-Length': String(b - a + 1), 'Accept-Ranges': 'bytes', ...(m && { 'Content-Range': `bytes ${a}-${b}/${size}` }) } })
+}
+
+// MARK: What the screens can ask for
+
+const HOSTS = ['explorer.lichess.org', 'lichess.org', 'api.chess.com']
+const filters = { any: [{ name: 'Chess files', extensions: ['cbh', 'pgn', 'ctg', 'cbv', 'cbz', 'exe'] }], pgn: [{ name: 'PGN', extensions: ['pgn'] }], exe: [{ name: 'Chess engines', extensions: ['exe'] }], ctg: [{ name: 'Opening books', extensions: ['ctg'] }] }
+const calls = {
+  core, settings: () => settings, set: (w, k, v) => set(k, v), openWindow: (w, k, a) => { openWindow(k, a) }, cancel: (w, op) => { live.cancel(op + w.id); heavy.cancel(op + w.id) },
+  databases, myGames: async () => { if (!exists(myGames())) { fs.mkdirSync(library(), { recursive: true }); fs.writeFileSync(myGames(), '') } return myGames() },
+  repertoire: (w, black) => { const p = repertoire(black); if (!exists(p)) { fs.mkdirSync(library(), { recursive: true }); fs.writeFileSync(p, '') } return p },
+  memory: (w, m) => { const p = library('Repertoire Training.json'); if (m) return writeSafely(p, JSON.stringify(m)); try { return JSON.parse(fs.readFileSync(p, 'utf8')) } catch { return {} } },
+  newDatabase: (w, name) => { const p = free(library(name.replace(/[\\/:*?"<>|]/g, ' ').trim() + '.pgn')); fs.mkdirSync(library(), { recursive: true }); fs.writeFileSync(p, ''); tell('library'); return p },
+  open: async (w, p) => { if (!DB.includes(ext(p))) return install(w, p); if (!p.startsWith(library()) && !(settings.linked || []).includes(p)) { set('linked', [...settings.linked || [], p]); tell('library') } return { open: p } },
+  install, runForeign: (w, p) => shell.openPath(p), reveal: (w, p) => shell.showItemInFolder(p), link: (w, u) => { if (/^https?:/.test(u)) shell.openExternal(u) },
+  removeDatabase: async (w, p) => {   // to the Recycle Bin, or only off the list when it lies elsewhere
+    for (const c of [live, heavy]) await c.call({ op: 'close', db: p })
+    if ((settings.linked || []).includes(p)) set('linked', settings.linked.filter(x => x !== p))
+    else { const d = path.dirname(p), others = []; if (d !== library()) await walk(d, x => { if (DB.includes(ext(x)) && x !== p) others.push(x) }); for (const x of d === library() || others.length ? await family(p) : [d]) await shell.trashItem(x) }
+    tell('library')
+  },
+  chooseFile: async (w, kind) => (await dialog.showOpenDialog(w, { properties: ['openFile'], filters: [...filters[kind] || filters.any, { name: 'All files', extensions: ['*'] }] })).filePaths[0],
+  chooseFolder: async w => (await dialog.showOpenDialog(w, { properties: ['openDirectory'] })).filePaths[0],
+  chooseSave: async (w, name) => (await dialog.showSaveDialog(w, { defaultPath: name, filters: filters.pgn })).filePath,
+  engines: () => engineList(), installEngine, stop: (w, key) => jobs.get(key)?.abort(),
+  removeEngine: async (w, id) => { if ((settings.engines || []).some(e => e.id === id)) set('engines', settings.engines.filter(e => e.id !== id)); else await fsp.rm(data('Engines', id), { recursive: true, force: true }); tell('engines') },
+  addEngine: async (w, p) => { const n = await engines.test(p); if (!n) fail('This program is not a chess engine (UCI).'); set('engines', [...settings.engines || [], { id: 'own-' + Date.now(), name: n, text: 'Added by you.', program: p }]); tell('engines') },
+  engineOpen: (w, id) => { const e = engineList().find(x => x.id === id && x.program) || engineList().find(x => x.program); if (!e) return null; const n = engines.open(e.program, (i, l) => send(w, 'engine', { i, l }), i => send(w, 'engineEnd', i)); (w.engines ??= []).push(n); return { i: n, name: e.name, id: e.id } },
+  engineSend: (w, i, s) => engines.send(i, s), engineClose: (w, i) => engines.close(i), cores: () => require('node:os').availableParallelism(),
+  tables, getTables, tableFolder: async (w, p) => { set('tables', p); await openTables() },
+  media, folderFiles: (w, d) => exists(d) ? fs.readdirSync(d) : [],
+  fetch: async (w, u, q) => { const x = new URL(u); if (x.protocol !== 'https:' || !HOSTS.includes(x.host)) fail('Unknown address'); for (const k in q) x.searchParams.set(k, q[k]); const r = await net.fetch(x.href, { headers: { Accept: u.includes('/api/games/') ? 'application/x-chess-pgn' : 'application/json' } }); if (!r.ok) fail(r.status === 404 ? 'Nothing was found under this name.' : r.status === 401 || r.status === 403 ? 'The server needs a sign-in for this.' : 'The server is busy. Try again in a minute.'); return r.text() },
+  dirty: (w, d) => { w.dirty = d }, closeNow: w => { w.sure = true; w.close() }, title: (w, t) => w.setTitle(t), print: w => new Promise(y => w.webContents.print({ printBackground: true }, () => y())), fullScreen: w => w.setFullScreen(!w.isFullScreen()),
+  copy: (w, s) => clipboard.writeText(s), paste: () => clipboard.readText(), appearance: (w, v) => { set('appearance', v); nativeTheme.themeSource = v },
+  mail: (w, subject, body) => shell.openExternal(`mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body.slice(0, 1800))}`), about: () => app.getVersion(),
+  notices: () => shell.openPath(path.join(app.isPackaged ? res : path.join(res, '..'), 'THIRD_PARTY_NOTICES.md')),
+}
+ipcMain.handle('call', async (e, name, a) => {   // errors come back as values, so that only their words are shown
+  try { if (!Object.hasOwn(calls, name)) fail('Unknown request'); const f = calls[name], w = BrowserWindow.fromWebContents(e.sender); return { ok: await f(w, ...a) } } catch (x) { return { error: x.message } }
+})
+
+const openFiles = argv => argv.slice(1).filter(a => DB.concat('cbv', 'cbz').includes(ext(a)) && exists(a))
+function openArgs(argv) { const l = openFiles(argv); openWindow('database', l.length ? { open: l } : {}); const w = windows.get('database'); if (l.length) send(w, 'open', l) }
+app.on('second-instance', (e, argv) => openArgs(argv))
+app.on('window-all-closed', () => app.quit())
+app.on('will-quit', engines.closeAll)
+app.whenReady().then(() => {
+  protocol.handle('media', serve); nativeTheme.themeSource = settings.appearance || 'system'; Menu.setApplicationMenu(null)
+  fs.mkdirSync(library(), { recursive: true }); for (const n of fs.readdirSync(library())) if (n.startsWith('Installing-')) fs.rmSync(library(n), { recursive: true, force: true })
+  openTables(); openArgs(app.isPackaged ? process.argv : process.argv.slice(1))
+  if (process.env.CHESSAIC_TEST) require(process.env.CHESSAIC_TEST)({ calls, openWindow, app, BrowserWindow, live, heavy })
+})

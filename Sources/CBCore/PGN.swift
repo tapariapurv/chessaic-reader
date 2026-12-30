@@ -56,12 +56,12 @@ public final class PGNDatabase: Database {
             if !d.isEmpty { d += Data("\n".utf8) }
             d += Data((PGN.write(g) + "\n").utf8)
         }
-        try d.write(to: url, options: .safely)
+        try d.writeSafely(to: url)
         b = try Bytes(file: url); index()
     }
     /// Appends many games in one write.
     public func add(_ l: [Game]) throws {
-        try (b.data + Data(l.map { "\n" + PGN.write($0) + "\n" }.joined().utf8)).write(to: url, options: .safely)
+        try (b.data + Data(l.map { "\n" + PGN.write($0) + "\n" }.joined().utf8)).writeSafely(to: url)
         b = try Bytes(file: url); index()
     }
     public func delete(_ i: Int) throws { try rewrite { $0 == i ? nil : $1.data } }
@@ -88,7 +88,7 @@ public final class PGNDatabase: Database {
         guard count > 0 else { return }
         var d = b.slice(0, offsets[0]).data
         for i in 0..<count { if let x = f(i, raw(i)) { d += x } }
-        try d.write(to: url, options: .safely)
+        try d.writeSafely(to: url)
         b = try Bytes(file: url); index()
     }
 }
@@ -321,11 +321,15 @@ public func openDatabase(_ url: URL) throws -> Database {
     }
 }
 
-extension Data.WritingOptions {
-    /// Whole or not at all, where the system can: WASI has no atomic writes, so the Windows app copies the file first.
-    #if os(WASI)
-    static let safely: Data.WritingOptions = []
-    #else
-    static let safely = Data.WritingOptions.atomic
-    #endif
+extension Data {
+    /// Replaces the file in one step, so that an interrupted save leaves the old one whole.
+    func writeSafely(to u: URL) throws {
+        #if os(WASI)
+        let t = u.path + ".new"
+        try write(to: URL(fileURLWithPath: t))
+        if rename(t, u.path) != 0 { throw CBError("The file could not be saved. It may be open in another program.") }
+        #else
+        try write(to: u, options: .atomic)
+        #endif
+    }
 }

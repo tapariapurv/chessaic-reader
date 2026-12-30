@@ -36,7 +36,7 @@ public func selfTestTools() throws -> [String] {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tools-\(UUID().uuidString)"); try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: dir) }
     func base(_ l: [(String, String)], _ name: String) throws -> PGNDatabase {
-        let u = dir.appendingPathComponent(name + ".pgn"); try l.map { "\($0.0)\n\n\($0.1)\n" }.joined(separator: "\n").write(to: u, atomically: true, encoding: .utf8); return try PGNDatabase(u)
+        let u = dir.appendingPathComponent(name + ".pgn"); try l.map { "\($0.0)\n\n\($0.1)\n" }.joined(separator: "\n").write(to: u, atomically: false, encoding: .utf8); return try PGNDatabase(u)
     }
     let najdorf = "1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 "
     let db = try base([

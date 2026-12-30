@@ -3,3 +3,6 @@ ChessAic Reader.app/
 .DS_Store
 .taste-skill/
 *.dmg
+windows/app/core.wasm
+windows/bundle/
+windows/build/
