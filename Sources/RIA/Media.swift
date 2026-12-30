@@ -129,7 +129,10 @@ extension Array {
     private(set) var speed = ""
     private(set) var problem: String?
     private(set) var position: Position?
-    var running: Bool { process != nil }
+    var running: Bool { process != nil || link != nil }
+    private(set) var greeted = false      // it has answered like a chess engine
+    private var link: EngineLink?         // an engine at a web address
+    private var far: RemoteEngine?        // an engine on another computer
     private var process: Process?
     private var input: FileHandle?
     private var buffer = Data()
@@ -155,13 +158,14 @@ extension Array {
     func think(_ p: Position, ms: Int) async -> (move: Move?, line: Line?) {
         if p.legalMoves().isEmpty { return (nil, nil) }
         time = ms; position = nil
-        return await withCheckedContinuation { c in reply = c; start(p); if process == nil { answer(nil) } }
+        return await withCheckedContinuation { c in reply = c; start(p); if !running { answer(nil) } }
     }
     private func answer(_ m: Move?) { let r = reply; reply = nil; r?.resume(returning: (m, m == nil ? nil : lines.first)) }
     private func seen(_ p: Position) -> Position { last = p; return threat && !p.inCheck ? p.after(.null) : p }
 
     static var path: String? {
         let p = UserDefaults.standard.string(forKey: "engine") ?? ""
+        if RemoteEngines.shared.find(p) != nil { return p }
         return ([p] + ["/opt/homebrew/bin/stockfish", "/usr/local/bin/stockfish", "/opt/homebrew/bin/lc0"]).first { !$0.isEmpty && FileManager.default.isExecutableFile(atPath: $0) }
     }
 
@@ -169,24 +173,29 @@ extension Array {
     var missing: Bool { problem != nil && own == nil && Self.path == nil || neverRan }
     private var neverRan = false
     func start(_ p: Position) {
-        guard process == nil else { return analyse(p) }
+        guard !running else { return analyse(p) }
         guard let path = own ?? Self.path else { neverRan = true; problem = "No engine is set up. Get Stockfish, a free and very strong engine, or choose your own."; return }
-        problem = nil; neverRan = false; ready = false; thinking = false; buffer = Data(); name = URL(fileURLWithPath: path).lastPathComponent
+        problem = nil; neverRan = false; ready = false; thinking = false; buffer = Data(); name = EngineStore.shared.name(path); greeted = false; far = RemoteEngines.shared.find(path)
+        if let far, !far.ssh {
+            do { link = try EngineLink(far, onData: { [weak self] d in MainActor.assumeIsolated { self?.receive(d) } }, onEnd: { [weak self] why in MainActor.assumeIsolated { self?.link = nil; self?.problem = why; self?.answer(nil) } }) } catch { problem = error.localizedDescription; return }
+            waiting = seen(p); send("uci"); return
+        }
         let pr = Process(), i = Pipe(), o = Pipe()
-        pr.executableURL = URL(fileURLWithPath: path); pr.standardInput = i; pr.standardOutput = o; pr.standardError = FileHandle.nullDevice
+        pr.executableURL = URL(fileURLWithPath: far == nil ? path : "/usr/bin/ssh"); pr.standardInput = i; pr.standardOutput = o; pr.standardError = FileHandle.nullDevice
+        let said = Pipe(); if let far { do { pr.arguments = try far.sshArguments() } catch { problem = error.localizedDescription; return }; pr.standardError = said }
         o.fileHandleForReading.readabilityHandler = { [weak self] h in
             let d = h.availableData
             if d.isEmpty { h.readabilityHandler = nil; return }
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.receive(d) } }
         }
-        pr.terminationHandler = { [weak self] dead in DispatchQueue.main.async { MainActor.assumeIsolated { if self?.process === dead { self?.process = nil; self?.problem = "The engine has stopped."; self?.answer(nil) } } } }
+        pr.terminationHandler = { [weak self] dead in DispatchQueue.main.async { MainActor.assumeIsolated { if self?.process === dead { self?.process = nil; self?.problem = dead.arguments?.isEmpty == false ? String(decoding: said.fileHandleForReading.availableData, as: UTF8.self).split(whereSeparator: \.isNewline).last.map(String.init) ?? "The connection to the other computer has ended." : "The engine has stopped."; self?.answer(nil) } } } }
         do { try pr.run() } catch { problem = "The engine could not be started: \(error.localizedDescription)"; return }
         process = pr; input = i.fileHandleForWriting; waiting = seen(p)
         send("uci")
     }
-    func stop() { send("quit"); let p = process; process = nil; input = nil; answer(nil); lines = []; DispatchQueue.main.asyncAfter(deadline: .now() + 1) { if p?.isRunning == true { p?.terminate() } } }
+    func stop() { send("quit"); link?.close(); link = nil; let p = process; process = nil; input = nil; answer(nil); lines = []; DispatchQueue.main.asyncAfter(deadline: .now() + 1) { if p?.isRunning == true { p?.terminate() } } }
     func analyse(_ p: Position) {
-        guard process != nil, !locked else { return }
+        guard running, !locked else { return }
         let p = seen(p)
         guard p != position || waiting != nil else { return }
         waiting = p
@@ -199,7 +208,10 @@ extension Array {
         thinking = true
         send("position fen \(p.fen)"); send(time.map { "go movetime \($0)" } ?? "go infinite")
     }
-    private func send(_ s: String) { try? input?.write(contentsOf: Data((s + "\n").utf8)) }
+    private func send(_ s: String) {
+        if let link { return link.send(s) }
+        guard let s = far == nil ? s : RemoteEngine.clean(s, cores: max(1, far!.cores), exact: true) else { return }
+        try? input?.write(contentsOf: Data((s + "\n").utf8)) }
 
     private func receive(_ d: Data) {
         buffer += d
@@ -210,7 +222,7 @@ extension Array {
             switch w.first {
             case "id" where w.count > 2 && w[1] == "name": name = w[2...].joined(separator: " ")
             case "uciok":
-                let d = UserDefaults.standard
+                greeted = true; let d = UserDefaults.standard
                 send("setoption name MultiPV value \(time != nil ? multi ?? 1 : max(1, d.integer(forKey: "multipv")))")
                 if let skill { send("setoption name Skill Level value \(skill)") }
                 send("setoption name Threads value \(threads ?? (d.integer(forKey: "threads") > 0 ? d.integer(forKey: "threads") : max(1, ProcessInfo.processInfo.activeProcessorCount / 2)))")

@@ -1,5 +1,5 @@
 // Chess engines over UCI. Values are always from White's side.
-const engineOf = new Map(); on('engine', d => engineOf.get(d.i)?.read(d.l)); on('engineEnd', i => engineOf.get(i)?.ended())
+const engineOf = new Map(); on('engine', d => engineOf.get(d.i)?.read(d.l)); on('engineEnd', d => engineOf.get(d.i)?.ended(d.why))
 const wins = v => v.mate != null ? (v.mate > 0 ? 1 : 0) : v.chance ?? 1 / (1 + Math.exp(-.00368208 * (v.cp || 0)))
 
 /** options: threads, hash, skill. go() stops what ran before; the newest question wins. */
@@ -12,7 +12,7 @@ async function Engine(id, options = {}) {
       const k = waiters.findIndex(w => s.startsWith(w[0])); if (k >= 0) waiters.splice(k, 1)[0][1]()
       if (s.startsWith('option name ')) names.add(s.slice(12).split(' type ')[0].toLowerCase()); else if (run && s.startsWith('info ')) info(s, run); else if (run && s.startsWith('bestmove')) finish(s.split(' ')[1])
     } },
-    ended() { E.dead = true; engineOf.delete(o.i); if (run) { run.no(new Error(o.name + ' has stopped.')); run = null } E.onEnd?.() },
+    ended(why) { E.dead = true; engineOf.delete(o.i); if (run) { run.no(new Error(why || o.name + ' has stopped.')); run = null } E.onEnd?.() },
     set: (n, v) => names.has(n.toLowerCase()) && send(`setoption name ${n} value ${v}`),
     /** q: {fen, moves, ms, depth, nodes, lines}; without a limit it thinks until stop(). */
     go: (q, onInfo) => new Promise((ok, no) => { wanted?.ok(null); wanted = { q, onInfo, ok, no }; run ? send('stop') : start() }),

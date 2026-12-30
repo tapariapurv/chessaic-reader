@@ -18,6 +18,7 @@ import UniformTypeIdentifiers
 }
 final class Delegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
+        if UserDefaults.standard.bool(forKey: "lend") { RemoteEngines.shared.lend(true) }
         UserDefaults.standard.register(defaults: ["figurines": true, "coordinates": true, "showLast": true, "textSize": 14.0, "multipv": 1, "folders": true])
         NSApp.setActivationPolicy(.regular)
         if let u = Bundle.main.url(forResource: "openings", withExtension: "tsv"), let t = try? String(contentsOf: u, encoding: .utf8) { Openings.load(t) }

@@ -16,6 +16,7 @@ const catalogue = [
   { id: 'stormphrax', name: 'Stormphrax 8.0.0', text: 'Strong, and trained only on its own games.', get: [
     gh('Ciekce/Stormphrax', 'v8.0.0', 'stormphrax-8.0.0-avx2-bmi2.exe', 57000448, 'baf96b2a32c338f0bd3daa89f2fb6e7f6d0584e11843e52101d4b83128f8523c')] },
 ]
+const remote = require('./remote')
 const running = new Map(); let last = 0
 
 function open(program, onLine, onEnd) {
@@ -27,14 +28,20 @@ function open(program, onLine, onEnd) {
   running.set(id, p)
   return id
 }
+/** An engine on another computer, used like one that runs here. */
+function openRemote(r, onLine, onEnd) {
+  const id = ++last, c = remote.connect(r, l => onLine(id, l), why => { running.delete(id); onEnd(id, why) })
+  running.set(id, { kill() {}, stdin: { write: s => s === 'quit\n' ? c.close() : c.send(s.trim()) } })
+  return id
+}
 const send = (id, s) => running.get(id)?.stdin.write(s + '\n')
 function close(id) { const p = running.get(id); if (!p) return; running.delete(id); p.stdin.write('quit\n'); setTimeout(() => p.kill(), 800).unref() }
 /** The engine's own name, or null when the program does not answer like one. */
-function test(program) {
-  return new Promise(done => {
-    let name = path.basename(program, '.exe'); const end = v => { clearTimeout(t); close(id); done(v) }, t = setTimeout(() => end(null), 15000)
-    const id = open(program, (_, l) => { for (const s of l) { if (s.startsWith('id name ')) name = s.slice(8); if (s.startsWith('uciok')) end(name) } }, () => end(null))
+function test(program, r) {
+  return new Promise((done, fail) => {
+    let name = r ? 'Engine' : path.basename(program, '.exe'); const end = v => { clearTimeout(t); close(id); done(v) }, t = setTimeout(() => end(null), 15000)
+    const id = (r ? openRemote : open)(r || program, (_, l) => { for (const s of l) { if (s.startsWith('id name ')) name = s.slice(8); if (s.startsWith('uciok')) end(name) } }, (_, why) => { if (r && why) { clearTimeout(t); fail(new Error(why)) } else end(null) })
     send(id, 'uci')
   })
 }
-module.exports = { catalogue, open, send, close, test, closeAll: () => [...running.keys()].forEach(close) }
+module.exports = { catalogue, open, openRemote, send, close, test, closeAll: () => [...running.keys()].forEach(close) }

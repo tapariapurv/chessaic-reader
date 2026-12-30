@@ -28,7 +28,7 @@ struct EngineItem: Identifiable {
         let p = d.appendingPathComponent(n).path
         return FileManager.default.isExecutableFile(atPath: p) ? p : nil
     }
-    var installed: [(name: String, path: String)] { EngineItem.all.compactMap { e in paths[e.id].map { (e.id, $0) } } }
+    var installed: [(name: String, path: String)] { EngineItem.all.compactMap { e in paths[e.id].map { (e.id, $0) } } + RemoteEngines.shared.all.map { ("\($0.name) (\($0.ssh ? $0.host : "other computer"))", RemoteEngines.path($0)) } }
     func name(_ path: String) -> String { installed.first { $0.path == path }?.name ?? URL(fileURLWithPath: path).lastPathComponent }
 
     func get(_ e: EngineItem) {
@@ -89,6 +89,7 @@ struct EnginesSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             Form { Section { ForEach(EngineItem.all) { EngineRow(item: $0) } } header: { Text("Engines") } footer: { Text("Free engines, downloaded from their authors.").foregroundStyle(.secondary) }
+                Section { RemoteRows() } header: { Text("On Another Computer") } footer: { Text("Use a faster computer you own from this Mac.").foregroundStyle(.secondary) }
                 Section { TableRows() } header: { Text("Endgame Tables") } footer: { Text("Perfect play without the internet. Engines use them too.").foregroundStyle(.secondary) } }.formStyle(.grouped)
             HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }.padding()
         }.frame(width: 560, height: 600)

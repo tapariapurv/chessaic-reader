@@ -8,6 +8,15 @@ public func selfTestTools() throws -> [String] {
     func g(_ moves: String, _ tags: String = "") -> Game { PGN.parse(Bytes(Array("\(tags)\n\n\(moves)\n".utf8)))[0] }
     func h(_ w: String, _ b: String, _ r: String = "*", _ y: Int = 2000, _ we: Int = 0, _ be: Int = 0) -> String { "[Event \"T\"]\n[White \"\(w)\"]\n[Black \"\(b)\"]\n[Date \"\(y).01.02\"]\n[Result \"\(r)\"]\n[WhiteElo \"\(we)\"]\n[BlackElo \"\(be)\"]" }
 
+    // Engines on another computer
+    let cl = { RemoteEngine.clean($0, cores: 4) }
+    ok(cl("setoption name Debug Log File value /x") == nil && cl("setoption name SyzygyPath value /x") == nil && cl("go\nquit") == nil && cl("bench") == nil, "remote engine: refused lines")
+    ok(cl("setoption name Threads value 64") == "setoption name Threads value 4" && cl("setoption name MultiPV value 3") == "setoption name MultiPV value 3" && cl("go infinite") == "go infinite", "remote engine: allowed lines")
+    ok(["100.64.0.1", "192.168.1.5", "pc.local", "mac.tail1.ts.net", "localhost"].allSatisfy(RemoteEngine.near) && !["100.128.0.1", "8.8.8.8", "example.com", "172.32.0.1", ""].contains(where: RemoteEngine.near), "remote engine: private addresses")
+    let ad = try RemoteEngine.address("100.64.0.1:8717#abc")
+    ok(ad.url.absoluteString == "ws://100.64.0.1:8717/" && ad.token == "abc" && (try? RemoteEngine.address("ws://example.com")) == nil, "remote engine: address")
+    var bs = RemoteEngine(); bs.host = "-oProxyCommand=x"; ok((try? bs.sshArguments()) == nil, "remote engine: ssh address")
+
     // Themes
     let opera = g("1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0", h("Morphy, Paul", "Duke", "1-0", 1858))
     let k = opera.keys()

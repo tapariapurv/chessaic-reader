@@ -1,6 +1,16 @@
 import CBCore
 import Foundation
 
+// RIA_LEND=<engine> lends it on port 8798 with the password "secret"; RIA_LINK=<code> asks the engine there for a move.
+let env = ProcessInfo.processInfo.environment
+if let p = env["RIA_LEND"] { let h = EngineHost(); try h.start(p, token: "secret", port: 8798) { print($0); exit(1) }; dispatchMain() }
+if let c = env["RIA_LINK"] {
+    var r = RemoteEngine(); r.url = c; r.cores = 1
+    let l = try EngineLink(r, onData: { d in if let b = String(decoding: d, as: UTF8.self).split(separator: "\n").first(where: { $0.hasPrefix("bestmove") }) { print(b); exit(0) } }, onEnd: { print($0); exit(2) })
+    for s in ["uci", "position startpos", "go depth 8"] { l.send(s) }
+    dispatchMain()
+}
+
 func check(_ c: Bool, _ m: String) { if !c { print("FAIL", m); exit(1) } }
 
 check(perft(.start, 3) == 8902, "perft start")

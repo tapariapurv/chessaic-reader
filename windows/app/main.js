@@ -1,7 +1,7 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, protocol, net, Menu, clipboard, nativeTheme } = require('electron')
 const { Worker } = require('node:worker_threads'), { spawn } = require('node:child_process')
 const fs = require('node:fs'), fsp = fs.promises, path = require('node:path'), crypto = require('node:crypto')
-const { Readable } = require('node:stream'), engines = require('./engines')
+const { Readable } = require('node:stream'), engines = require('./engines'), remote = require('./remote')
 
 if (process.env.CHESSAIC_DATA) app.setPath('userData', process.env.CHESSAIC_DATA)   // for tests
 else if (!app.requestSingleInstanceLock()) app.exit()
@@ -149,11 +149,12 @@ async function busy(w, key, f) {   // one download of a kind at a time, with pro
   try { return await f(a.signal, (p, s) => tell('download', { key, p, s })) } catch (e) { if (a.signal.aborted) return; throw e } finally { jobs.delete(key); tell('download', { key, done: true }) }
 }
 const run = (cmd, args) => new Promise((yes, no) => spawn(cmd, args, { windowsHide: true, stdio: 'ignore' }).on('error', no).on('exit', c => c ? no(new Error('The file could not be unpacked.')) : yes()))
+function lend() { const e = engineList().find(e => e.program && !e.remote); if (!e) fail('Install an engine on this computer first.'); return remote.share(e.program, settings.lend.token) }
 function engineList() {
   const l = engines.catalogue.map(e => { const at = path.join(data('Engines', e.id), 'program.txt'); return { id: e.id, name: e.name, text: e.text, size: e.get[0].size, program: exists(at) ? fs.readFileSync(at, 'utf8') : null } })
   const own = path.join(bundled, 'stockfish', process.platform === 'win32' ? 'stockfish.exe' : 'stockfish')
   if (!l[0].program && exists(own)) { l[0].program = own; l[0].builtIn = true }
-  return [...l, ...(settings.engines || []).map(e => ({ ...e, own: true }))]
+  return [...l, ...(settings.engines || []).map(e => ({ ...e, own: true, program: e.program || 'remote' }))]
 }
 const installEngine = (w, id) => busy(w, 'engine.' + id, async (signal, progress) => {
   const e = engines.catalogue.find(x => x.id === id), dir = data('Engines', id)
@@ -238,7 +239,9 @@ const calls = {
   engines: () => engineList(), installEngine, stop: (w, key) => jobs.get(key)?.abort(),
   removeEngine: async (w, id) => { if ((settings.engines || []).some(e => e.id === id)) set('engines', settings.engines.filter(e => e.id !== id)); else await fsp.rm(data('Engines', id), { recursive: true, force: true }); tell('engines') },
   addEngine: async (w, p) => { const n = await engines.test(p); if (!n) fail('This program is not a chess engine (UCI).'); set('engines', [...settings.engines || [], { id: 'own-' + Date.now(), name: n, text: 'Added by you.', program: p }]); tell('engines') },
-  engineOpen: (w, id) => { const e = engineList().find(x => x.id === id && x.program) || engineList().find(x => x.program); if (!e) return null; const n = engines.open(e.program, (i, l) => send(w, 'engine', { i, l }), i => send(w, 'engineEnd', i)); (w.engines ??= []).push(n); return { i: n, name: e.name, id: e.id } },
+  addRemote: async (w, r) => { if (r.kind === 'ssh') remote.sshArgs(r); else { const a = remote.address(r.url); r = { ...r, url: a.url, token: r.token || a.token } } const n = await engines.test(null, r); if (!n) fail('The other computer answered, but not with a chess engine.'); const id = 'remote-' + Date.now(); set('engines', [...settings.engines || [], { id, name: n, text: 'On ' + (r.kind === 'ssh' ? r.host : new URL(r.url).hostname), remote: r }]); tell('engines'); return id },
+  lend: async (w, on) => { if (on != null) { if (on && !settings.lend?.token) set('lend', { token: require('node:crypto').randomBytes(12).toString('base64url') }); if (on) await lend(); else remote.stopSharing(); set('lend', { ...settings.lend, on }) } return { on: remote.sharing(), codes: remote.addresses().map(a => ({ ...a, code: `ws://${a.ip}:${remote.PORT}#${settings.lend?.token || ''}` })) } },
+  engineOpen: (w, id) => { const e = engineList().find(x => x.id === id && x.program) || engineList().find(x => x.program); if (!e) return null; const n = (e.remote ? engines.openRemote : engines.open)(e.remote || e.program, (i, l) => send(w, 'engine', { i, l }), (i, why) => send(w, 'engineEnd', { i, why })); (w.engines ??= []).push(n); return { i: n, name: e.name, id: e.id } },
   engineSend: (w, i, s) => engines.send(i, s), engineClose: (w, i) => engines.close(i), cores: () => require('node:os').availableParallelism(),
   tables, getTables, tableFolder: async (w, p) => { set('tables', p); await openTables() },
   places: () => [...['Desktop', 'Documents', 'Downloads'].map(n => [n, app.getPath(n.toLowerCase())]), ...(process.platform === 'win32' ? 'DEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(c => c + ':\\').filter(exists).map(p => ['Drive ' + p[0], p]) : [])],
@@ -260,6 +263,7 @@ app.on('second-instance', (e, argv) => openArgs(argv))
 app.on('window-all-closed', () => app.quit())
 app.on('will-quit', engines.closeAll)
 app.whenReady().then(() => {
+  if (settings.lend?.on) try { lend().catch(() => {}) } catch {}
   protocol.handle('media', serve); nativeTheme.themeSource = settings.appearance || 'system'; Menu.setApplicationMenu(null)
   fs.mkdirSync(library(), { recursive: true }); for (const n of fs.readdirSync(library())) if (n.startsWith('Installing-')) fs.rmSync(library(n), { recursive: true, force: true })
   openTables(); openArgs(app.isPackaged ? process.argv : process.argv.slice(1))
