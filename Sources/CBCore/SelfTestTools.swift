@@ -1,0 +1,97 @@
+import Foundation
+
+/// Checks of the pattern search, opening, player and database tools. Returns the names of the failures.
+public func selfTestTools() throws -> [String] {
+    var bad: [String] = []
+    func ok(_ c: Bool, _ n: String) { if !c { bad.append(n) } }
+    func g(_ moves: String, _ tags: String = "") -> Game { PGN.parse(Bytes(Array("\(tags)\n\n\(moves)\n".utf8)))[0] }
+    func h(_ w: String, _ b: String, _ r: String = "*", _ y: Int = 2000, _ we: Int = 0, _ be: Int = 0) -> String { "[Event \"T\"]\n[White \"\(w)\"]\n[Black \"\(b)\"]\n[Date \"\(y).01.02\"]\n[Result \"\(r)\"]\n[WhiteElo \"\(we)\"]\n[BlackElo \"\(be)\"]" }
+
+    // Themes
+    let opera = g("1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0", h("Morphy, Paul", "Duke", "1-0", 1858))
+    let k = opera.keys()
+    ok(k.themes[.mate] != nil && k.themes[.queenSacrifice] != nil && k.themes[.pieceSacrifice] != nil, "theme sacrifice \(k.themes.keys.map(\.name))")
+    let smother = g("1. e4 c6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Nd7 5. Qe2 Ngf6 6. Nd6# 1-0", h("A", "B", "1-0")).keys()
+    ok(smother.themes[.smotheredMate] != nil && smother.themes[.backRankMate] == nil, "smothered mate")
+    let trade = g("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Bxc6 dxc6 5. O-O f6 6. d4 exd4 7. Nxd4 c5 8. Nb3 Qxd1 9. Rxd1 Bg4 10. f3 Be6 11. Nc3 Bd6 12. Be3 b6 13. a4 O-O-O 14. a5 Kb7 1-0", h("A", "B", "1-0")).keys()
+    ok(trade.themes[.pieceSacrifice] == nil && trade.themes[.queenSacrifice] == nil && trade.themes[.oppositeCastling] != nil, "exchanges are no sacrifices")
+    ok(g("1. e4 e5 2. Nf3 Nf6 3. Nxe5 Nxe4 4. Qe2 Nf6 5. Nc6+ Qe7 6. Nxe7 Bxe7 1-0", h("A", "B", "1-0")).keys().themes[.doubleCheck] == nil, "discovered is not double")
+    ok(g("1. e4 e5 2. Nf3 Nc6 3. Nxe5 Nxe5 4. d4 Nf3+ 5. Qxf3 Qe7 6. Nc3 Qxe4+ 7. Nxe4 d5 8. Nf6+ Ke7 1-0", h("A", "B", "1-0")).keys().themes[.doubleCheck] == nil, "single check")
+
+    // Endgames and material
+    ok(Position(fen: "8/5k2/8/4p3/8/4R3/r4PK1/8 w - - 0 1")!.endgame == "Rook endings: R v R", "rook ending")
+    ok(Position(fen: "8/5k2/3b4/4p3/8/4B3/5PK1/8 w - - 0 1")!.endgame == "Bishop endings: B v B", "bishop ending")
+    ok(Position(fen: "8/5k2/4b3/4p3/8/4B3/5PK1/8 w - - 0 1")!.endgame == "Bishop endings: B v B, opposite colours", "opposite bishops")
+    ok(Position.start.endgame == nil, "no ending")
+    let rook = g("1. Re3 Ra5 2. f4 exf4 3. Re1 f3+ 4. Kg3 Rf5 5. Kf2 Kf6 6. Re8 Rf7 1/2-1/2", h("A", "B", "1/2-1/2") + "\n[SetUp \"1\"]\n[FEN \"8/5k2/8/4p3/8/2R5/r4PK1/8 w - - 0 1\"]")
+    ok(Material("R* v R*")?.find(rook) == 0 && Material("R v R+P")?.find(rook) == rook.mainline[3] && Material("R v B") != nil && Material("R") == nil && Material("Q v R*")?.find(rook) == nil, "material")
+
+    // Manoeuvres: the other colour is mirrored
+    let ruy = g("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 9. d3 Na5 10. Bc2 c5 11. Nbd2 Nc6 12. Nf1 Re8 13. Ng3 *", h("A", "B"))
+    ok(Manoeuvre("Nb1-d2-f1-g3")?.find(ruy) == ruy.mainline.last && Manoeuvre("Bb5-a4-b3-c2")?.find(ruy) != nil && Manoeuvre("Nb1-c3")?.find(ruy) == ruy.mainline[3] && Manoeuvre("Ng1-h3")?.find(ruy) == nil, "manoeuvre")
+    ok(Manoeuvre("Nc3-a4-c3")?.find(ruy) != nil && Manoeuvre("Zb1") == nil && Manoeuvre("Bxh7")?.find(ruy) == nil && Manoeuvre("Bxh7") != nil, "manoeuvre mirrored")
+
+    // A database on disk
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tools-\(UUID().uuidString)"); try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    func base(_ l: [(String, String)], _ name: String) throws -> PGNDatabase {
+        let u = dir.appendingPathComponent(name + ".pgn"); try l.map { "\($0.0)\n\n\($0.1)\n" }.joined(separator: "\n").write(to: u, atomically: true, encoding: .utf8); return try PGNDatabase(u)
+    }
+    let najdorf = "1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 "
+    let db = try base([
+        (h("Fischer, Robert J", "Geller, Efim", "1-0", 1970, 2700, 2600), najdorf + "6. Bc4 e6 7. Bb3 b5 8. O-O Be7 9. f4 O-O 1-0"),
+        (h("Fischer, R", "Tal, Mihail", "0-1", 1959, 2600, 2700), najdorf + "6. Bc4 e6 7. Bb3 b5 8. f4 b4 9. Na4 Nxe4 0-1"),
+        (h("FISCHER, ROBERT J", "Spassky, Boris", "1/2-1/2", 1972, 2700, 2650), najdorf + "6. Bg5 e6 7. f4 Be7 8. Qf3 Qc7 1/2-1/2"),
+        (h("Fischer, Robert J", "Geller, Efim", "1-0", 1970), najdorf + "6. Bc4 e6 7. Bb3 b5 8. O-O Be7 9. f4 O-O 1-0"),
+        (h("Karpov, Anatoly", "Spasky, Boris", "1-0", 1974, 2700, 2650), "1. d4 Nf6 2. c4 e6 3. Nf3 b6 4. g3 Bb7 5. Bg2 Be7 1-0"),
+        (h("Spassky, Boris", "Karpov, Anatoly", "1-0", 1974, 2650, 2700), "1. d4 Nf6 2. c4 e6 3. Nf3 b6 4. g3 Bb7 5. Bg2 Be7 6. O-O O-O 1-0"),
+        (h("Spassky, Boris", "Fischer, Robert J", "1-0", 1960, 2650, 2700), "1. e4 e5 2. f4 exf4 3. Nf3 g5 4. h4 g4 5. Ne5 Nf6 1-0"),
+    ], "a")
+    var p = Position.start; for s in ["e4", "c5", "Nf3", "d6", "d4", "cxd4", "Nxd4", "Nf6", "Nc3", "a6"] { p.apply(p.parseSAN(s)!) }
+    var f = ReferenceFilter(); f.player = "fischer"; f.color = 1
+    ok(reference(db, p, f).games.count == 4, "filter player"); f.color = 2; ok(reference(db, p, f).games.isEmpty, "filter colour")
+    f = .init(); f.yearFrom = 1971; ok(reference(db, p, f).games == [2], "filter year")
+    var fast = Header(); fast.extra = [("TimeControl", "180+2")]; var slow = fast; slow.extra = [("TimeControl", "40/5400+30:1800+30")]
+    ok(Speed.of(fast) == .blitz && Speed.of(slow) == .classical, "time control")
+    let r = openingReport(db, p)
+    ok(r?.all.games == 4 && r?.moves.first.map { p.san($0.move) } == "Bc4" && r?.years.count == 3 && r?.lines.isEmpty == false && r?.first?.year == 1959 && r?.white.contains { $0.text == "Bf1-c4-b3" } == true, "opening report \(r?.white.map(\.text) ?? [])")
+
+    // Novelty: the game itself and later games do not count
+    let n = novelty(try db.game(0), in: db)
+    ok(n?.node.map { try! db.game(0).path(to: $0).count } == 15 && n?.before == [1] && n?.known.first == 2, "novelty \(n?.known ?? []) \(n?.before ?? [])")
+
+    // Names, duplicates, merge
+    let d = duplicates(db); ok(d == [[0, 3]], "duplicates \(d)")
+    let fixes = nameFixes((0..<db.count).map(db.header))
+    ok(fixes.first { $0.from == "Fischer, R" }?.to == "Fischer, Robert J" && fixes.first { $0.from == "FISCHER, ROBERT J" }?.sure == true, "name forms \(fixes)")
+    ok(fixes.first { $0.from == "Spasky, Boris" }.map { $0.to == "Spassky, Boris" && !$0.sure } == true && fixes.count == 3, "name typing error")
+    let before = try db.game(2)
+    try db.rename(Dictionary(uniqueKeysWithValues: fixes.map { ($0.from, $0.to) }))
+    ok(db.count == 7 && db.header(2).white == "Fischer, Robert J" && db.header(4).black == "Spassky, Boris" && (try! db.game(2)).mainline.count == before.mainline.count && db.header(2).event == "T" && db.header(2).year == 1972, "rename")
+    let copy = try db.backup(); try db.delete([3, 4]); ok(db.count == 5 && (try! PGNDatabase(copy)).count == 7 && db.header(3).white == "Spassky, Boris" && db.header(3).year == 1974, "delete many")
+    var m = Game.merged(try (0..<3).map(db.game))!
+    ok(m.mainline.count == (try! db.game(0)).mainline.count && m.nodes.contains { $0.children.count == 2 } && PGN.write(m).contains("Tal"), "merge")
+    let size = m.nodes.count; m.merge(try db.game(1)); ok(m.nodes.count == size, "merge twice")
+
+    // Players
+    let st = playerStats((0..<db.count).map(db.header), "Fischer, Robert J")
+    ok(st?.white.games == 3 && st?.black.games == 1 && st?.white.points == 1.5 && st?.opponents.first?.id == "Spassky, Boris" && st?.performance != nil, "player statistics")
+    ok(styleReport(allStyles(db), "Fischer, Robert J")?.games == 4, "style")
+    let guess = identify([(try db.game(0), false), (try db.game(1), false)], in: db, except: [])
+    ok(guess.first?.name == "Fischer, Robert J", "identify \(guess.map(\.name))")
+
+    // Similar positions, also with the colours changed
+    let like = similar(db, p); ok(like.count >= 3 && like[0].score > 0.99 && !like[0].flipped, "similar")
+    ok(similar(db, Likeness.flipped(p)).first.map { $0.flipped && $0.score > 0.99 } == true, "similar other side")
+
+    // Opening names follow positions, so transpositions count
+    if !Openings.isLoaded { Openings.load("eco\tname\tpgn\nB90\tSicilian Defense: Najdorf Variation\t1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6") }
+    ok(Openings.classify(g("1. Nf3 c5 2. e4 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 *", h("A", "B")))?.eco == "B90", "opening name")
+
+    // Repertoire: two ways to one position make one card
+    var rep = g("1. d4 Nf6 2. c4 e6 3. Nc3 *", h("", "")); rep.merge(g("1. c4 Nf6 2. d4 e6 3. Nf3 *", h("", "")))
+    let cards = Repertoire(rep, black: false).cards
+    ok(cards.count == 4 && cards.first { $0.answers.count == 2 && $0.position.fullmove == 3 } != nil, "repertoire cards \(cards.count)")
+    var mem = Repertoire.answer(nil, right: true); ok(mem.box == 1 && mem.due > .now, "card right"); mem = Repertoire.answer(mem, right: false); ok(mem.box == 0 && mem.due <= .now, "card wrong")
+    return bad
+}

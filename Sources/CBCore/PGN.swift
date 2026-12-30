@@ -63,8 +63,31 @@ public final class PGNDatabase: Database {
         try (b.data + Data(l.map { "\n" + PGN.write($0) + "\n" }.joined().utf8)).write(to: url, options: .atomic)
         b = try Bytes(file: url); index()
     }
-    public func delete(_ i: Int) throws {
-        try (b.slice(0, offsets[i]).data + (i + 1 < count ? b.from(offsets[i + 1]).data : Data())).write(to: url, options: .atomic)
+    public func delete(_ i: Int) throws { try rewrite { $0 == i ? nil : $1.data } }
+    public func delete(_ l: Set<Int>) throws { try rewrite { l.contains($0) ? nil : $1.data } }
+    /// Writes other player names into the White and Black tags; everything else stays byte for byte.
+    public func rename(_ names: [String: String]) throws {
+        try rewrite { _, g in
+            var d = Data(), p = 0
+            while p < g.count {
+                let e = memchr(g.base + p, 10, g.count - p).map { UnsafeRawPointer($0) - g.base + 1 } ?? g.count
+                let line = g.slice(p, e - p), c = line.u8(0)
+                if c > 32 && c != 91 { break }   // the moves begin
+                let t = c == 91 ? cbText(line) : ""
+                if let k = ["White", "Black"].first(where: { t.hasPrefix("[\($0) \"") }), let to = names[k == "White" ? PGN.tags(line).0.white : PGN.tags(line).0.black] {
+                    d += Data("[\(k) \"\(to.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\""))\"]\(t.hasSuffix("\r\n") ? "\r\n" : "\n")".utf8)
+                } else { d += line.data }
+                p = e
+            }
+            return p < g.count ? d + g.from(p).data : d
+        }
+    }
+    /// One write for a change to any number of games; nil drops a game.
+    private func rewrite(_ f: (Int, Bytes) -> Data?) throws {
+        guard count > 0 else { return }
+        var d = b.slice(0, offsets[0]).data
+        for i in 0..<count { if let x = f(i, raw(i)) { d += x } }
+        try d.write(to: url, options: .atomic)
         b = try Bytes(file: url); index()
     }
 }

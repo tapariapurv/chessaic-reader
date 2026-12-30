@@ -9,7 +9,9 @@ check(perft(kiwi, 3) == 97862, "perft kiwipete")
 check(kiwi.fen == "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1", "fen")
 for m in kiwi.legalMoves() { check(kiwi.parseSAN(kiwi.san(m)) == m, "san \(kiwi.san(m))") }
 print("chess rules ok")
-let failed = try selfTest()
+let names = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Resources/openings.tsv")
+if let t = try? String(contentsOf: names, encoding: .utf8) { Openings.load(t); check(Openings.isLoaded, "opening names") }
+let failed = try selfTest() + selfTestTools()
 check(failed.isEmpty, "self test: \(failed)")
 
 for path in CommandLine.arguments.dropFirst() where path.hasSuffix("cbh") {
@@ -98,4 +100,30 @@ for path in CommandLine.arguments.dropFirst() where path.hasSuffix("cbh") || pat
     var q = Query(); q.position = p
     check(search(db, q).count == r.games.count, "position search")
     print("reference", r.games.count, "games", r.moves.prefix(3).map { "\(p.san($0.move)) \($0.games)" }, String(format: "%.2fs", -t0.timeIntervalSinceNow), "players", Report.players((0..<db.count).map(db.header)).count)
+}
+// The new tools, timed on a whole database.
+for path in CommandLine.arguments.dropFirst() where ProcessInfo.processInfo.environment["RIA_TOOLS"] != nil {
+    let db = try openDatabase(URL(fileURLWithPath: path)), hs = (0..<db.count).map(db.header)
+    func timed<T>(_ n: String, _ f: () throws -> T, _ show: (T) -> String) rethrows { let t0 = Date(), r = try f(); print(n, String(format: "%.2fs", -t0.timeIntervalSinceNow), show(r)) }
+    print(path.split(separator: "/").last!, db.count)
+    var p = Position.start; for s in ["e4", "c5", "Nf3", "d6", "d4", "cxd4", "Nxd4", "Nf6", "Nc3", "a6"] { p.apply(p.parseSAN(s)!) }
+    let who = Report.players(hs).max { $0.games < $1.games }!.id
+    timed("keys", { parallel(db.count) { i -> GameKeys? in try? db.game(i).keys() } }) { l in
+        let e = Dictionary(grouping: l.flatMap(\.endgames), by: \.name).map { ($0.key, $0.value.count) }.sorted { $0.1 > $1.1 }.prefix(5).map { "\($0.0) \($0.1)" }
+        return Theme.allCases.map { t in "\(t.name) \(l.count { $0.themes[t] != nil })" }.joined(separator: ", ") + " | " + e.joined(separator: ", ") }
+    timed("report", { openingReport(db, p) }) { r in
+        guard let r else { return "none" }
+        let lines = r.lines.prefix(3).map { l -> String in var q = p; return l.moves.map { m in let s = q.san(m); q.apply(m); return s }.joined(separator: " ") + " \(l.tally.games)" }
+        return "\(r.name) \(r.all.games) W \(r.white.map { "\($0.text) \($0.games)" }) B \(r.black.map { "\($0.text) \($0.games)" }) lines \(lines)" }
+    timed("similar", { similar(db, p) }) { "\($0.count) \($0.prefix(3).map { String(format: "%.2f", $0.score) })" }
+    var q = Query(); q.material = Material("R v B+P*"); timed("material", { search(db, q) }) { "\($0.count)" }
+    q = Query(); q.manoeuvre = Manoeuvre("Nb1-d2-f1-g3"); timed("manoeuvre", { search(db, q) }) { "\($0.count)" }
+    timed("duplicates", { duplicates(db) }) { "\($0.count)" }
+    timed("names", { nameFixes(hs) }) { l in "\(l.count) \(l.filter(\.sure).prefix(4).map { "\($0.from)>\($0.to)" }) \(l.filter { !$0.sure }.prefix(4).map { "\($0.from)>\($0.to)" })" }
+    try timed("novelty", { novelty(try db.game(db.count - 1), in: db) }) { "\($0?.known.prefix(24).map(String.init).joined(separator: " ") ?? "") \($0?.before.count ?? 0)" }
+    var st: [String: Style] = [:]; timed("styles", { allStyles(db) }) { st = $0; return "\($0.count)" }
+    if let r = styleReport(st, who) { print(who.prefix(3), r.summary, r.traits.map { String(format: "%@ %.2f/%.2f", $0.name, $0.value, $0.rank) }.joined(separator: ", ")) }
+    // Hide a third of one player's games and look for the player in the rest.
+    let mine = hs.indices.filter { hs[$0].white == who || hs[$0].black == who }, sample = mine.enumerated().filter { $0.offset % 3 == 0 }.map(\.element)
+    try timed("identify", { identify(try sample.map { (try db.game($0), hs[$0].black == who) }, in: db) }) { "\($0.prefix(3).map { "\($0.name.prefix(4)) \(Int($0.score))" })" }
 }
