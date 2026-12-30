@@ -88,8 +88,9 @@ struct EnginesSheet: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         VStack(spacing: 0) {
-            Form { Section { ForEach(EngineItem.all) { EngineRow(item: $0) } } header: { Text("Engines") } footer: { Text("Free engines, downloaded from their authors.").foregroundStyle(.secondary) } }.formStyle(.grouped)
+            Form { Section { ForEach(EngineItem.all) { EngineRow(item: $0) } } header: { Text("Engines") } footer: { Text("Free engines, downloaded from their authors.").foregroundStyle(.secondary) }
+                Section { TableRows() } header: { Text("Endgame Tables") } footer: { Text("Perfect play without the internet. Engines use them too.").foregroundStyle(.secondary) } }.formStyle(.grouped)
             HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }.padding()
-        }.frame(width: 560, height: 480)
+        }.frame(width: 560, height: 600)
     }
 }

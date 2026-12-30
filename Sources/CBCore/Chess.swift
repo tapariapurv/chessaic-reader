@@ -285,6 +285,13 @@ public struct Position: Hashable, Sendable {
                 if let f = files.first(where: { board[sq($0, rank)] == (rank == 0 ? 5 : 13) }) { rooks[i] = UInt8(sq(f, rank)); castling |= 1 << i }
             }
         }
+        // Shredder-FEN names the files of the castling rooks instead: HAha.
+        if p.count > 2 { for c in p[2] {
+            guard let v = c.asciiValue, let f = Int(exactly: Int(v & 0xDF) - 65), (0..<8).contains(f), v & 0x40 != 0 else { continue }
+            let low = c.isLowercase, rank = low ? 7 : 0
+            guard board[sq(f, rank)] == (low ? 13 : 5), let k = kingSquare(low) else { continue }
+            let i = (low ? 2 : 0) + (f > k / 8 ? 1 : 0); rooks[i] = UInt8(sq(f, rank)); castling |= 1 << i
+        } }
         if p.count > 3, let e = parseSquare(p[3]) { ep = e / 8 }
         halfmove = p.count > 4 ? Int(p[4]) ?? 0 : 0
         fullmove = p.count > 5 ? max(1, Int(p[5]) ?? 1) : 1

@@ -7,9 +7,11 @@ public struct Query: Equatable, Sendable {
     public var yearFrom = 0, yearTo = 0, eloMin = 0, ecoFrom = "", ecoTo = "", result = "", movesMax = 0, medals = 0
     public var comment = ""
     public var position: Position?
+    /// What happened in the main line; all the chosen themes must occur.
+    public var material: Material?, themes: Set<Theme> = [], manoeuvre: Manoeuvre?, endgame = ""
     public init() {}
     public var isEmpty: Bool { self == Query() }
-    public var needsGame: Bool { position != nil || !comment.isEmpty }
+    public var needsGame: Bool { position != nil || !comment.isEmpty || material != nil || manoeuvre != nil || !themes.isEmpty || !endgame.isEmpty }
 
     func has(_ a: String, _ b: String) -> Bool { b.isEmpty || a.range(of: b, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
     public func matches(_ h: Header) -> Bool {
@@ -26,7 +28,20 @@ public struct Query: Equatable, Sendable {
     }
     func matches(_ g: Game) -> Bool {
         if !comment.isEmpty, !g.nodes.contains(where: { $0.notes.contains { if case .text(let t, _, _) = $0 { return has(t, comment) }; return false } }) { return false }
-        return position.map { g.reaches($0) != nil } ?? true
+        return find(g) != nil
+    }
+    /// The node where the searched position or pattern is on the board, 0 when none was asked for, nil when the game has it not.
+    public func find(_ g: Game) -> Int? {
+        var at = 0
+        if let position { guard let n = g.reaches(position) else { return nil }; at = n }
+        if let material { guard let n = material.find(g) else { return nil }; at = n }
+        if let manoeuvre { guard let n = manoeuvre.find(g) else { return nil }; at = n }
+        if !themes.isEmpty || !endgame.isEmpty {
+            let k = g.keys()
+            for t in themes { guard let n = k.themes[t] else { return nil }; at = n }
+            if !endgame.isEmpty { guard let e = k.endgames.first(where: { $0.name.hasPrefix(endgame) }) else { return nil }; at = e.node }
+        }
+        return at
     }
 }
 
@@ -69,12 +84,18 @@ public func search(_ db: Database, _ q: Query, cancelled: @escaping () -> Bool =
 }
 
 /// Moves played from `p` in the main lines of a database, and the games that reached it.
-public func reference(_ db: Database, _ p: Position, cancelled: @escaping () -> Bool = { false }) -> (moves: [BookMove], games: [Int]) {
-    let hits: [(Int, Move, Header)] = parallel(db.count, cancelled: cancelled) { i in
-        let h = db.header(i)
-        guard !h.isText, !h.isDeleted, let g = try? db.game(i), let n = g.reaches(p) else { return nil }
-        return (i, g.next(n).map { g.nodes[$0].move } ?? .null, h)
+public func reference(_ db: Database, _ p: Position, _ f: ReferenceFilter = .init(), in x: Positions? = nil, cancelled: @escaping () -> Bool = { false }) -> (moves: [BookMove], games: [Int]) {
+    let known = x?.find(p)
+    let hits: [(Int, Move, Header)] = parallel(known?.count ?? db.count, cancelled: cancelled) { n in
+        let i = known?[n].game ?? n, h = db.header(i)
+        guard !h.isText, !h.isDeleted, f.matches(h) else { return nil }
+        if let known { return (i, known[n].move, h) }
+        guard let g = try? db.game(i), let at = g.reaches(p) else { return nil }
+        return (i, g.next(at).map { g.nodes[$0].move } ?? .null, h)
     }
+    return (tally(hits, p), hits.map(\.0))
+}
+func tally(_ hits: [(Int, Move, Header)], _ p: Position) -> [BookMove] {
     var by: [Move: (BookMove, Int, Int)] = [:]
     for (_, m, h) in hits where !m.isNull {
         var (b, sum, rated) = by[m] ?? (BookMove(move: m), 0, 0)
@@ -85,7 +106,7 @@ public func reference(_ db: Database, _ p: Position, cancelled: @escaping () -> 
         by[m] = (b, sum, rated)
     }
     let moves = by.values.map { b, s, n in var b = b; b.elo = n > 0 ? s / n : 0; return b }
-    return (moves.sorted { $0.games > $1.games }, hits.map(\.0))
+    return moves.sorted { $0.games > $1.games }
 }
 
 // MARK: Reports

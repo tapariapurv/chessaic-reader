@@ -117,7 +117,7 @@ struct DatabaseWindow: View {
             Big(Act("Go Up One Level", "arrow.up.square.fill", .cbGreen, on: path != nil && path!.path != "/") { up() })
             Big(Act("Install", "square.and.arrow.down.fill", .cbGreen) { choose(install: true) })
         }
-        Group_("Board") { Big(Act("Board", "checkerboard.rectangle", .cbRed) { if let c = chosen, c.db == picked { Go.board(c.db, c.game) } else { Go.new() } }) }
+        Group_("Board") { Big(Act("Board", "checkerboard.rectangle", .cbRed) { if let c = chosen, c.db == picked { Go.board(c.db, c.game) } else { Go.new() } }); Big(Act("Repertoire", "book.pages.fill", .cbGreen) { Go.report(.repertoire(black: false)) }) }
         Group_("Database") {
             Small(Act("Open Games List", "list.bullet.rectangle", on: model != nil) { if let u = picked { Go.list(u) } },
                   Act("Show in Finder", "magnifyingglass", on: picked != nil) { if let u = picked { NSWorkspace.shared.activateFileViewerSelecting([u]) } },
@@ -248,6 +248,7 @@ struct QuickBoard: View {
     /// The selected games, or the whole list. ponytail: read in one go, a million games take a while
     private var pgn: String { games.map(PGN.write).joined(separator: "\n") }
     private var games: [Game] { (picked.isEmpty ? model.rows : picked).filter { !model.db.header($0).isText }.compactMap { try? model.db.game($0) } }
+    func merge() { if let g = Game.merged(games) { Go.board(g) } else { Library.shared.error = "These games start from different positions." } }
     func export() { savePanel(pgn, name: model.title + ".pgn") }
     func mail() { email(games, model.title) }
     func copy() { copyText(pgn) }
@@ -277,7 +278,7 @@ private struct ListBody: View {
     @State private var jump: Int?
     @AppStorage("listSize") private var size = 13.0
     @AppStorage("listBoard") private var quick = false
-    private var tabs: [String] { ["Text", "Games", "Players", "Tournaments", "Annotator", "Sources", "Teams", "Openings"] + (l.model.videos.isEmpty ? [] : ["Videos"]) }
+    private var tabs: [String] { ["Text", "Games", "Players", "Tournaments", "Annotator", "Sources", "Teams", "Openings", "Themes", "Endgames"] + (l.model.videos.isEmpty ? [] : ["Videos"]) }
     private var count: String {
         let n = l.model.games
         return tab == "Text" ? "\(n) Texts" : "\(n.formatted()) Games"
@@ -295,13 +296,16 @@ private struct ListBody: View {
                 Group_("Filter") {
                     VStack(alignment: .leading, spacing: 7) {
                         TextField("Search", text: $text, prompt: Text("Player, tournament, ECO, year")).textFieldStyle(.roundedBorder).frame(width: 210).onSubmit(filter)
-                        HStack { Button("Search…") { l.search = true }; Button("Reset") { text = ""; white = true; black = true; strong = false; let o = l.model.query.only; var q = Query(); q.only = o; l.model.query = q }.disabled(resetOff) }.controlSize(.small)
+                        HStack { Button("Search…") { l.search = true }; Button("Reset") { text = ""; white = true; black = true; strong = false; let o = l.model.query.only; var q = Query(); q.only = o; l.model.query = q; l.model.like = nil }.disabled(resetOff) }.controlSize(.small)
                     }.padding(.horizontal, 6).padding(.top, 7)
                     Switches { Toggle("White", isOn: $white); Toggle("Black", isOn: $black); Toggle("Strong Games Only", isOn: $strong) }
                 }
                 Group_("Tournaments") {
-                    Big(Act("Cross Table", "tablecells", .cbGreen, on: event != nil) { start = event; tab = "Tournaments" })
-                    Big(Act("Next Tournament", "arrow.down.to.line", on: tab == "Games" && event != nil) { next() })
+                    Small(Act("Cross Table", "tablecells", .cbGreen, on: event != nil) { start = event; tab = "Tournaments" }, Act("Next Tournament", "arrow.down.to.line", on: tab == "Games" && event != nil) { next() })
+                }
+                Group_("Reports") {
+                    Big(Act("Player Report", "person.text.rectangle", .cbGreen, on: person != nil) { if let person { Go.report(.player(db: l.model.id, name: person)) } })
+                    Small(Act("Merge Games", "arrow.triangle.merge", on: l.picked.count > 1) { l.merge() }, Act("Duplicates", "square.on.square.dashed") { Go.report(.duplicates(db: l.model.id)) }, Act("Correct Names", "character.cursor.ibeam") { Go.report(.names(db: l.model.id)) })
                 }
                 Group_("Output") { Small(Act("Export PGN", "square.and.arrow.up") { l.export() }, Act("E-mail", "envelope") { l.mail() }, Act("Copy", "doc.on.doc") { l.copy() })
                     BigMenu(title: "Copy to Database", icon: "arrow.right.doc.on.clipboard", tint: .cbGold) { ForEach(Library.shared.writable.filter { $0 != l.model.id }, id: \.self) { u in Button(u.deletingPathExtension().lastPathComponent) { l.copy(to: u) } } }
@@ -311,7 +315,7 @@ private struct ListBody: View {
                 TabRow(tabs: tabs, tab: Binding { tab } set: { start = nil; tab = $0 })
                 switch tab {
                 case "Text", "Games", "":
-                    let list = GameList(model: l.model, current: jump, size: size, open: { Go.board(l.model.id, $0) }, select: { l.picked = $0; show($0.first) })
+                    let list = GameList(model: l.model, current: jump, size: size, open: { Go.board(l.model.id, $0, at: l.model.node($0)) }, select: { l.picked = $0; show($0.first) })
                     if quick, tab == "Games" { Split(across: true, at: $at) { list } b: { QuickBoard(session: preview) } } else { list }
                 case "Videos":
                     List(l.model.videos, id: \.self) { v in Button { Go.board(BoardRequest(db: l.model.id, video: v)) } label: { Label(v.deletingPathExtension().lastPathComponent, systemImage: "play.rectangle.fill").font(.system(size: size)).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect) }.buttonStyle(.plain) }
@@ -328,7 +332,8 @@ private struct ListBody: View {
         .onChange(of: text) { if text.isEmpty { filter() } }
         .onChange(of: l.main.rows.count) { l.model.reload() }
     }
-    private var resetOff: Bool { var q = Query(); q.only = l.model.query.only; return l.model.query == q && text.isEmpty }
+    private var person: String? { l.picked.first.map { l.model.db.header($0) }.flatMap { $0.isText ? nil : $0.white.isEmpty ? $0.black : $0.white } }
+    private var resetOff: Bool { var q = Query(); q.only = l.model.query.only; return l.model.query == q && l.model.like == nil && text.isEmpty }
     private var event: String? { l.picked.first.map { l.model.db.header($0).event }.flatMap { $0.isEmpty ? nil : $0 } }
     private func filter() {
         var q = l.model.query
@@ -341,6 +346,24 @@ private struct ListBody: View {
         l.picked = [n]
         jump = n
     }
+}
+
+/// The games of every theme, endgame or opening, each at the move where it comes up. A name before a colon also stands for its whole group.
+private func keyIndex(_ db: Database, _ rows: [Int], _ kind: String, _ stop: @escaping () -> Bool) -> [String: [(game: Int, node: Int)]] {
+    let l: [(Int, [String: Int])] = parallel(rows.count, cancelled: stop) { k in
+        guard !db.header(rows[k]).isText, let g = try? db.game(rows[k]) else { return nil }
+        var names: [String: Int] = [:]
+        func put(_ n: String, _ at: Int) { let group = String(n.prefix { $0 != ":" }); names[n] = min(names[n] ?? .max, at); names[group] = min(names[group] ?? .max, at) }
+        switch kind {
+        case "Themes": g.keys().themes.forEach { put($0.name, $1) }
+        case "Endgames": g.keys().endgames.forEach { put($0.name, $0.node) }
+        default: if let o = Openings.classify(g) { put(Openings.family(o.name), g.mainline[max(0, min(o.ply, g.mainline.count) - 1)]) }
+        }
+        return names.isEmpty ? nil : (rows[k], names)
+    }
+    var out: [String: [(game: Int, node: Int)]] = [:]
+    for (i, n) in l { for (name, at) in n { out[name, default: []].append((i, at)) } }
+    return out
 }
 
 /// Players, tournaments and the other indexes: names on the left, their games on the right.
@@ -356,6 +379,10 @@ private struct IndexPane: View {
     @State private var events: [Tally] = []
     @State private var across = 0.5
     @State private var down = 0.5
+    @State private var hits: [String: [(game: Int, node: Int)]] = [:]      // the games of each key, for the indexes made from the moves
+    @State private var busy = false
+    @AppStorage("openingNames") private var byName = false
+    private var keyed: Bool { kind == "Themes" || kind == "Endgames" || kind == "Openings" && byName }
     init(kind: String, main: DatabaseModel, start: String?, size: Double) {
         self.kind = kind; self.main = main; self.start = start; self.size = size
         _sub = State(initialValue: DatabaseModel(main.db)); _order = State(initialValue: [KeyPathComparator(\Tally.id)])
@@ -365,13 +392,22 @@ private struct IndexPane: View {
         Split(across: true, at: $across) {
             VStack(spacing: 0) {
                 names
-                HStack { TextField("Search", text: $find, prompt: Text("Search")).textFieldStyle(.roundedBorder); Text("\(shown.count.formatted()) \(kind.lowercased())").foregroundStyle(.secondary) }.font(.system(size: 12)).padding(8)
+                HStack { if kind == "Openings" { Picker("", selection: $byName) { Text("By Code").tag(false); Text("By Name").tag(true) }.pickerStyle(.segmented).labelsHidden().fixedSize() }; if kind == "Players", let pick { Button("Report", systemImage: "person.text.rectangle") { Go.report(.player(db: main.id, name: pick)) } }; TextField("Search", text: $find, prompt: Text("Search")).textFieldStyle(.roundedBorder); Text("\(shown.count.formatted()) \(kind.lowercased())").foregroundStyle(.secondary) }.font(.system(size: 12)).padding(8)
             }
         } b: {
             if kind == "Players" || kind == "Tournaments" { Split(across: false, at: $down) { games } b: { below } } else { games }
         }
-        .task(id: main.rows.count) {
+        .overlay { if busy { Waiting(text: "Going through the games…").background(Color.cbPaper) } }
+        .task(id: "\(main.rows.count)\(byName)") {
             let hs = await main.headers(), k = kind
+            if keyed {
+                let l = main.rows; busy = true; defer { busy = false }
+                guard let h = await main.once("keys" + k, { keyIndex($0, l, k, $1) }) else { return }
+                hits = h
+                rows = await Task.detached { h.map { key, l in Report.group(l.map { main.db.header($0.game) }) { _ in key }.first }.compactMap { $0 }.sorted { $0.id < $1.id } }.value
+                if pick == nil || h[pick!] == nil { pick = start ?? shown.first?.id }
+                return
+            }
             (rows, places) = await Task.detached {
                 var p: [String: (String, Int, Int)] = [:]
                 if k == "Tournaments" { for h in hs { let o = p[h.event] ?? (h.site, h.date, 0); p[h.event] = (o.0.isEmpty ? h.site : o.0, o.1 == 0 ? h.date : min(o.1, h.date == 0 ? o.1 : h.date), o.2 + 1) } }
@@ -385,7 +421,7 @@ private struct IndexPane: View {
                 }
                 return (r.filter { !$0.id.isEmpty }, p)
             }.value
-            if pick == nil { pick = start ?? shown.first?.id }
+            if pick == nil || kind == "Openings" { pick = start ?? shown.first?.id }
         }
         .onChange(of: pick) { detail() }
     }
@@ -404,7 +440,7 @@ private struct IndexPane: View {
             }.font(.system(size: size))
         default:
             Table(shown, selection: $pick, sortOrder: $order) {
-                TableColumn(kind == "Openings" ? "ECO" : "Name", value: \.id) { Text($0.id).bold() }.width(min: kind == "Openings" ? 44 : 180); TableColumn(kind == "Openings" ? "Opening" : "", value: \.detail) { Text($0.detail) }
+                TableColumn(kind == "Openings" && !byName ? "ECO" : "Name", value: \.id) { t in let sub = keyed && find.isEmpty && order.first?.keyPath == \Tally.id && t.id.contains(":"); Text(sub ? t.id.split(separator: ":", maxSplits: 1).last.map { $0.trimmingCharacters(in: .whitespaces) } ?? t.id : t.id).help(t.id).fontWeight(sub ? .regular : .bold).padding(.leading, sub ? 14 : 0) }.width(min: kind == "Openings" && !byName ? 44 : 200); TableColumn(kind == "Openings" && !byName ? "Opening" : "", value: \.detail) { Text($0.detail) }
                 TableColumn("Total", value: \.games) { Text("\($0.games)").monospacedDigit() }.width(50); TableColumn("Result") { ResultBar(win: $0.white, draw: $0.draws, loss: $0.black) }.width(min: 60)
             }.font(.system(size: size))
         }
@@ -412,7 +448,7 @@ private struct IndexPane: View {
     private func rowDate(_ e: String) -> String { var h = Header(); h.date = places[e]?.1 ?? 0; return cell(h, "Date") }
     private var games: some View {
         VStack(spacing: 0) { PaneHeader(title: "Games: \(pick == nil ? 0 : sub.games)") { Button("Export PGN…") { savePanel(sub.rows.compactMap { try? sub.db.game($0) }.map(PGN.write).joined(separator: "\n"), name: "\(pick ?? "Games").pgn") } }
-            if pick != nil { GameList(model: sub, size: size, open: { Go.board(sub.id, $0) }) } else { Spacer() } }
+            if pick != nil { GameList(model: sub, size: size, open: { Go.board(sub.id, $0, at: sub.node($0)) }) } else { Spacer() } }
     }
     @ViewBuilder private var below: some View {
         VStack(spacing: 0) {
@@ -423,6 +459,7 @@ private struct IndexPane: View {
     }
     private func detail() {
         guard let pick else { return }
+        if keyed { sub.subset = hits[pick] ?? []; return }
         var q = Query(); q.only = 2
         switch kind { case "Players": q.white = pick; case "Tournaments": q.event = pick; case "Annotator": q.annotator = pick; case "Sources": q.source = pick; case "Teams": q.team = pick; default: q.ecoFrom = pick; q.ecoTo = pick }
         sub.query = q

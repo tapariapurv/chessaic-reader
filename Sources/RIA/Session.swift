@@ -133,6 +133,7 @@ import SwiftUI
     // MARK: Kibitzers
 
     func addKibitzer(_ path: String? = nil) { let e = Engine(path: path); kibitzers.append(e); e.start(position) }
+    let monte = MonteCarlo()
     func removeKibitzer(_ e: Engine) { e.stop(); kibitzers.removeAll { $0 === e } }
     func removeKibitzers() { kibitzers.forEach { $0.stop() }; kibitzers = [] }
     func toggleKibitzer() { if let e = kibitzers.first { removeKibitzer(e) } else { addKibitzer() } }
@@ -147,7 +148,7 @@ import SwiftUI
         for e in kibitzers where e.running { e.stop(); e.start(position) }
     }
     /// The window is gone.
-    func end() { video?.close(); video = nil; autoplay = false; removeKibitzers(); bar = false; hints = false; stopAnalysis(); stopPlaying() }
+    func end() { video?.close(); video = nil; autoplay = false; removeKibitzers(); monte.stop(); bar = false; hints = false; stopAnalysis(); stopPlaying() }
 
     // MARK: Editing
 

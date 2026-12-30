@@ -143,6 +143,11 @@ extension Array {
     private var last: Position?
     private var skill: Int?
     private var time: Int?
+    @ObservationIgnored var threads: Int?      // set for engines that work side by side
+    @ObservationIgnored var multi: Int? {      // how many moves to weigh in timed thinking
+        didSet { if ready, !thinking, multi != oldValue { send("setoption name MultiPV value \(multi ?? 1)") } }
+    }
+    @ObservationIgnored var depthOfLine = 14   // how many moves of a line to read
     private var reply: CheckedContinuation<(move: Move?, line: Line?), Never>?
     init(path: String? = nil, skill: Int? = nil, ms: Int? = nil) { own = path; self.skill = skill; time = ms }
 
@@ -206,9 +211,10 @@ extension Array {
             case "id" where w.count > 2 && w[1] == "name": name = w[2...].joined(separator: " ")
             case "uciok":
                 let d = UserDefaults.standard
-                send("setoption name MultiPV value \(time != nil ? 1 : max(1, d.integer(forKey: "multipv")))")
+                send("setoption name MultiPV value \(time != nil ? multi ?? 1 : max(1, d.integer(forKey: "multipv")))")
                 if let skill { send("setoption name Skill Level value \(skill)") }
-                send("setoption name Threads value \(d.integer(forKey: "threads") > 0 ? d.integer(forKey: "threads") : max(1, ProcessInfo.processInfo.activeProcessorCount / 2))")
+                send("setoption name Threads value \(threads ?? (d.integer(forKey: "threads") > 0 ? d.integer(forKey: "threads") : max(1, ProcessInfo.processInfo.activeProcessorCount / 2)))")
+                if let t = Tablebase.folder { send("setoption name SyzygyPath value \(t)") }
                 send("isready")
             case "readyok": ready = true; go()
             case "bestmove": thinking = false; if waiting == nil, let position { answer(w.count > 1 ? position.parseUCI(w[1]) : nil) }; if waiting != nil { go() }
@@ -225,7 +231,7 @@ extension Array {
         if let m = num("mate") { l.score = "#\(m * sign)"; l.white = m * sign > 0 ? 1 : 0; l.mate = m * sign }
         else if let c = num("cp") { let v = Double(c * sign) / 100; l.score = String(format: "%+.2f", v); l.cp = c * sign; l.white = winChance(l.cp) }
         var q = p
-        for u in w[(k + 1)...].prefix(14) { guard let m = q.parseUCI(u) else { break }; l.pv.append(m); q.apply(m) }
+        for u in w[(k + 1)...].prefix(depthOfLine) { guard let m = q.parseUCI(u) else { break }; l.pv.append(m); q.apply(m) }
         if let i = lines.firstIndex(where: { $0.id == l.id }) { lines[i] = l } else { lines.append(l); lines.sort { $0.id < $1.id } }
         if let n = num("nps") { speed = n > 1_000_000 ? String(format: "%.1f MN/s", Double(n) / 1e6) : "\(n / 1000) kN/s" }
     }

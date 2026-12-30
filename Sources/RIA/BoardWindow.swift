@@ -109,9 +109,20 @@ private struct BoardBody: View {
         Group_("Position") {
             Big(Act("Kibitzer", "cpu.fill", lit: !s.kibitzers.isEmpty) { s.toggleKibitzer() })
             Big(Act("Show Threat", "exclamationmark.triangle.fill", .cbGold, on: !s.kibitzers.isEmpty, lit: s.kibitzers.first?.threat == true) { s.kibitzers.first?.threat.toggle() })
+            Big(Act("Plans", "lightbulb.fill", .cbGold, lit: w.tab == "Plans") { w.tab = "Plans" })
+            Big(Act("Monte Carlo", "dice.fill", .cbGreen, lit: w.tab == "Monte Carlo") { w.tab = "Monte Carlo" })
         }
         Group_("Openings") {
             Big(Act("Online Database", "globe", lit: w.tab == "Online") { w.tab = "Online" }); Big(Act("Openings Book", "book.closed.fill", .cbGold, lit: w.tab == "Openings Book") { w.tab = "Openings Book" })
+            BigMenu(title: "Repertoire", icon: "book.pages.fill", tint: .cbGreen) {
+                ForEach([false, true], id: \.self) { b in
+                    Section(b ? "Black Repertoire" : "White Repertoire") {
+                        Button("Add Line up to Here") { w.addToRepertoire(black: b, line: true) }.disabled(s.node == 0)
+                        Button("Add Whole Game") { w.addToRepertoire(black: b, line: false) }.disabled(s.game.nodes.count < 2)
+                        Button("Open and Train") { Go.report(.repertoire(black: b)) }
+                    }
+                }
+            }
         }
         Group_("Play Against the Engine") {
             if s.opponent == nil {
@@ -195,8 +206,10 @@ private struct BoardBody: View {
             switch w.tab {
             case "Openings Book": BookPanel(session: s)
             case "Online": OnlinePanel(session: s)
-            case "Reference": if let m = w.model ?? s.database { ReferencePanel(session: s, model: m) { Go.board(m.id, $0) } } else { empty("Open a game from a database to see its reference games.") }
+            case "Reference": if let m = w.model ?? s.database { ReferencePanel(w: w, own: m) } else { ReferencePanel(w: w, own: nil) }
             case "Review": ReviewPanel(session: s)
+            case "Plans": PlansPanel(session: s)
+            case "Monte Carlo": MonteCarloPanel(session: s)
             case "Table": heading; Sheet(s: s, written: false)
             case "Score sheet": heading; Sheet(s: s, written: true)
             default:

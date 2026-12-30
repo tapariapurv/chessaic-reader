@@ -149,13 +149,13 @@ struct PaneHeader<M: View>: View {
 struct TabRow: View {
     let tabs: [String]; @Binding var tab: String
     var body: some View {
-        ScrollView(.horizontal) {
+        ScrollViewReader { r in ScrollView(.horizontal) {
             HStack(spacing: 2) {
                 ForEach(tabs, id: \.self) { t in
                     Button { tab = t } label: { Text(t).font(.system(size: 12, weight: t == tab ? .semibold : .regular)).foregroundStyle(t == tab ? Color.accentColor : .primary).padding(.horizontal, 10).frame(height: 22).background(t == tab ? Color.accentColor.opacity(0.14) : .clear, in: .capsule).contentShape(.capsule) }.buttonStyle(.plain).accessibilityAddTraits(t == tab ? .isSelected : [])
                 }
             }.padding(.horizontal, 6)
-        }.scrollIndicators(.never).frame(maxWidth: .infinity, alignment: .leading).frame(height: 30).background(Color.cbRibbon).overlay(alignment: .bottom) { Color.cbLine.frame(height: 1) }
+        }.scrollIndicators(.never).onChange(of: tab, initial: true) { r.scrollTo(tab) } }.frame(maxWidth: .infinity, alignment: .leading).frame(height: 30).background(Color.cbRibbon).overlay(alignment: .bottom) { Color.cbLine.frame(height: 1) }
     }
 }
 struct StatusBar<C: View>: View {

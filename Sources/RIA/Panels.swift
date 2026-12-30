@@ -111,38 +111,6 @@ struct BookPanel: View {
     }
 }
 
-/// Moves and games from the open database that reached the position on the board.
-struct ReferencePanel: View {
-    @Bindable var session: Session
-    let model: DatabaseModel
-    var open: (Int) -> Void
-    @State private var moves: [BookMove] = []
-    @State private var games: [Int] = []
-    @State private var shown = Position.start
-    @State private var busy = false
-    var body: some View {
-        HSplitView {
-            Group {
-                if moves.isEmpty { Text(busy ? "Searching…" : "No game in “\(model.title)” went on from here.").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity) }
-                else { MoveTable(position: shown, moves: moves) { session.playMoves([$0]) } }
-            }.frame(minWidth: 300)
-            List(games.prefix(500), id: \.self) { i in
-                let h = model.db.header(i)
-                Button { open(i) } label: {
-                    HStack { Text(gameTitle(h)).lineLimit(1); Spacer(); Text(cell(h, "Result")).monospacedDigit(); Text(h.year == 0 ? "" : "\(String(h.year))").foregroundStyle(.secondary).monospacedDigit() }.contentShape(.rect)
-                }.buttonStyle(.plain)
-            }.frame(minWidth: 220)
-        }
-        .task(id: "\(session.position.key)\(model.id)") {
-            let p = session.position, db = model.db, t = DatabaseModel.Token()
-            busy = true
-            let r = await withTaskCancellationHandler { await Task.detached { reference(db, p) { t.stop } }.value } onCancel: { t.stop = true }
-            if Task.isCancelled { return }
-            moves = r.moves; games = r.games; shown = p; busy = false
-        }
-    }
-}
-
 struct Crosstable: View {
     let table: [Report.Row]
     var body: some View {
