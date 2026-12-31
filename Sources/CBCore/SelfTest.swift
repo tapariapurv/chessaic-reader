@@ -84,6 +84,12 @@ public func selfTest() throws -> [String] {
     let marks = again.nodes[again.mainline[3]].notes.compactMap { if case .symbols(let l) = $0 { return l }; return nil }
     if marks != [[6]] { bad.append("review replaces its marks: \(marks)") }
     if reviewed("1. e4 *", [30, 30], []).1?.black != nil { bad.append("review of one move") }
+    // Theory is only what comes before the book ends, and the estimate needs a real game.
+    let flat = [MoveVerdict](repeating: MoveVerdict(cp: 0, mate: nil, chance: 0.5, depth: 1, best: []), count: 5), open = PGN.parse("1. e4 e5 2. Nf3 Nc6 *")[0]
+    if let r = Review(start: open.start, moves: open.mainline.map { open.nodes[$0].move }, verdicts: flat, book: 3) {
+        if r.entries.map({ $0.kind == .book }) != [true, true, true, false] || r.entries.contains(where: { $0.kind.key }) { bad.append("review book moves") }
+        if r.rating(black: false) != nil || r.accuracy(.opening, black: true) != 100 || r.accuracy(.endgame, black: true) != nil { bad.append("review phases") }
+    } else { bad.append("review book") }
     if Review(start: g.start, moves: [], verdicts: []) != nil { bad.append("review of nothing") }
     let castle = Position(fen: "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1")!
     if castle.parseUCI("e1h1") != castle.parseUCI("e1g1") || castle.parseUCI("e1a1") != castle.parseUCI("e1c1") || castle.parseUCI("e1h1") == nil { bad.append("uci castling") }

@@ -4,8 +4,10 @@ const known = m => m.mate != null || m.cp != null
 const moveTable = (l, play, first, ev = l.some(known)) => h('table.g', h('tr', ['Move', first || 'Games', 'White · Draw · Black', 'Score', 'Elo', ev && 'Eval'].filter(Boolean).map((t, i) => h(i === 1 || i > 2 ? 'th.n' : 'th', t))), l.map(m => h('tr.a', { tabIndex: 0, onclick: () => attempt(() => play(m)), onkeydown: e => e.key === 'Enter' && attempt(() => play(m)) },
   h('td', h('b', { style: m.avoid ? `color:${HUE.r}` : m.main ? `color:${HUE.g}` : '' }, fig(m.s)), m.sym ? h('span.sy', SYM[m.sym] || '') : null), h('td.n', num(m.games)), h('td', { style: 'min-width:120px' }, m.games ? scoreBar({ white: m.white, draws: m.draws, black: m.black }) : null), h('td.n', m.games ? pct(m.score > 1 ? m.score : m.score * 100) : ''), h('td.n', m.elo || ''), ev ? h('td.n', known(m) ? evalText(m) : '') : null)))
 const facts = l => h('div.tiles', l.map(([t, v]) => h('div.tile', h('b', v), t)))
-/** A line through values from 0 to 1. */
-const graph = (v, at, pick) => { const W = 600, H = 120, x = i => i / Math.max(1, v.length - 1) * W, d = v.map((y, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${(H - y * H).toFixed(1)}`).join(''); return h('div', { style: 'border-radius:8px;overflow:hidden;background:#3a3f47;height:120px;cursor:pointer', onclick: e => { const r = e.currentTarget.getBoundingClientRect(); pick(Math.round((e.clientX - r.left) / r.width * (v.length - 1))) }, html: `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:100%"><path d="${d}L${W} ${H}L0 ${H}Z" fill="#f4f4f2"/><path d="M0 ${H / 2}H${W}" stroke="#8888" /><path d="M${x(at)} 0V${H}" stroke="${HUE.b}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>` }) }
+/** A line through values from 0 to 1, with a dot where a move mattered. */
+const graph = (v, at, pick, tall, dots) => { const W = 600, H = 120, n = Math.max(1, v.length - 1), x = i => i / n * W, d = v.map((y, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${(H - y * H).toFixed(1)}`).join(''); return h('div.graph', { style: `height:${tall}px`, onclick: e => { const r = e.currentTarget.getBoundingClientRect(); pick(Math.round((e.clientX - r.left) / r.width * n)) } }, h('div', { html: `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><path d="${d}L${W} ${H}L0 ${H}Z" fill="#f4f4f2"/><path d="M0 ${H / 2}H${W}" stroke="#8888" /><path d="M${x(at)} 0V${H}" stroke="${HUE.b}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>` }), dots.map(([i, k]) => h('i', { style: `left:${i / n * 100}%;top:${(1 - v[i]) * 100}%;background:${KIND[k]}` }))) }
+/** The colours of the classes of a review, and the order they are listed in. */
+const KIND = ['#0f9d94', '#3f78b5', '#4b8f2f', '#5f9a45', '#6f8f62', '#b98400', '#d9731a', '#d6504a', '#b71c1c', '#a07850'], KINDS = [0, 1, 9, 2, 3, 4, 5, 6, 7, 8]
 
 function columns(sheet) {
   return (X, el) => {
@@ -75,12 +77,50 @@ const PANELS = {
     return { async update() { const r = await core('ideas', { fen: X.fen() }), ul = (t, l) => l.length ? h('div', h('h2', t), h('ul', l.map(s => h('li', { style: 'margin:7px 0;line-height:1.5' }, fig(s))))) : null; b.replaceChildren(h('h1', 'What to play for'), ul('The position', r.general) || '', ul('White', r.white) || '', ul('Black', r.black) || '') } }
   },
 
+  // The game looked back on: first the summary, then move by move with the coach. What he says comes from the core.
   Review(X, el) {
-    const b = h('div.body'); el.append(b); const draw = () => {
-      const r = X.review; if (!r) return b.replaceChildren(empty('star', 'Review this game', 'The engine looks at every move and says how well both sides played.', btn('Start', X.reviewGame, true)))
-      const path = X.st.main.filter(i => i), at = path.indexOf(X.node), e = at >= 0 ? r.entries[at] : null, x = X.st.header
-      b.replaceChildren(graph((X.verdicts || []).map(wins), at + 1, i => X.go(i ? path[i - 1] : 0)), h('div.tiles', h('div.tile', h('b', pct(r.white)), (x.white || 'White') + ', accuracy'), h('div.tile', h('b', pct(r.black)), (x.black || 'Black') + ', accuracy')), e ? h('div.tile', { style: 'margin-bottom:14px' }, h('b', { style: 'font-size:15px' }, `${fig(X.n().s)}  ${r.kinds[e.kind]?.name ?? ''}`), e.note || '') : h('p.dim', 'Step through the game to read about each move.'),
-        h('div.bar', btn('Next Key Moment', () => { const i = r.entries.findIndex((k, i) => i > at && k.key); i >= 0 ? X.go(path[i]) : toast('No more key moments.') }, true), btn('Back', X.back), btn('Next', X.next)), h('table.g', { style: 'margin-top:14px;max-width:420px' }, h('tr', h('th', ''), h('th.n', 'White'), h('th.n', 'Black')), r.kinds.map(k => h('tr', h('td', k.symbol ? h('span.sy', k.symbol + ' ') : null, k.name), h('td.n', k.white), h('td.n', k.black)))))
+    const b = h('div.rv'); el.append(b); let was
+    const badge = (r, k, s = 20) => h('span.bdg', { style: `width:${s}px;height:${s}px;font-size:${s * .55}px;background:${KIND[k]}`, 'aria-hidden': 'true' }, k === 9 ? icon('book') : r.kinds[k].symbol)
+    const speech = (...l) => h('div.speech', h('div.coach', { html: pieceSVG(3, 'Classic'), 'aria-hidden': 'true' }), h('div.bubble', l))
+    const chunky = (t, f, o = {}) => h('button.chunky', { type: 'button', onclick: () => attempt(f), 'data-k': o.k, title: o.tip, 'aria-label': o.tip, disabled: o.off, className: 'chunky' + (o.main ? ' main' : '') }, t)
+    const row = (t, l, m, r) => h('div.rrow', h('b', t), h('div', l), h('span.mid', m), h('div', r))
+    const show = walk => { X.walking = walk; draw() }
+    const draw = () => {
+      const path = X.st.main.filter(i => i), r = X.review?.entries.length === path.length && X.review.entries.every((e, i) => e.u === X.n(path[i]).u) ? X.review : null
+      if (!r) { was = null; return b.replaceChildren(empty('star', 'Review this game', 'See how accurate both players were, which moves decided the game, and what was better.', btn('Start', () => X.reviewGame(), true))) }
+      const at = path.indexOf(X.node), focus = b.contains(document.activeElement) && document.activeElement.dataset.k, top = $('.mvs', b)?.scrollTop ?? $('.sum', b)?.scrollTop
+      const seek = (d, f) => { const n = path.length, from = at < 0 && d < 0 ? n : at; for (let k = 1; k <= n; k++) { const i = ((from + k * d) % n + n) % n; if (f(r.entries[i])) return X.go(path[i]) } }
+      const line = tall => graph((X.verdicts || []).map(wins), at + 1, i => X.go(i ? path[i - 1] : 0), tall, r.entries.flatMap((e, i) => e.key ? [[i + 1, e.kind]] : []))
+      const same = was === !!X.walking; b.replaceChildren(...X.walking ? walk(r, path, at, seek, line) : summary(r, path, seek, line))
+      if (!same) { if (was != null) b.animate(matchMedia('(prefers-reduced-motion:reduce)').matches ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: `translateX(${X.walking ? 24 : -24}px)` }, { opacity: 1, transform: 'none' }], { duration: 250, easing: 'cubic-bezier(.23,1,.32,1)' }); was = !!X.walking }
+      else if (top != null) ($('.mvs', b) || $('.sum', b)).scrollTop = top
+      const cur = $('.mvs .cur', b), box = $('.mvs', b); if (cur) { const y = cur.closest('.mrow').offsetTop - box.offsetTop; if (y < box.scrollTop || y + 32 > box.scrollTop + box.clientHeight) box.scrollTop = y - box.clientHeight / 2 + 16 }
+      if (focus) $(`[data-k="${focus}"]`, b)?.focus()
+    }
+    function summary(r, path, seek, line) {
+      const x = X.st.header, two = f => [f(0), f(1)], tile = (v, s) => h('span.plate' + (s ? '.blk' : ''), v == null ? '–' : v)
+      const grade = a => a == null ? h('span.dim', '–') : [badge(r, a >= 95 ? 2 : a >= 88 ? 3 : a >= 78 ? 4 : a >= 65 ? 5 : a >= 50 ? 6 : 8), h('b', Math.round(a))]
+      const count = (k, s) => { const n = r.kinds[k].n[s]; return h('button.cnt', { type: 'button', disabled: !n, style: `--k:${KIND[k]}`, title: n ? 'Go to the next one' : '', 'aria-label': `${s ? 'Black' : 'White'}, ${r.kinds[k].name}: ${n}`, onclick: () => attempt(async () => { X.walking = true; await seek(1, e => e.kind === k && e.black === !!s); draw() }) }, n) }
+      const line3 = (t, f, m) => { const [a, c] = two(f); return row(t, a, m, c) }
+      return [h('div.sum', h('div.in', speech(r.sum), line(80),
+        line3('Players', s => h('div.who', h('span', (s ? x.black : x.white) || (s ? 'Black' : 'White')), h('span.face' + (s ? '.blk' : ''), { html: pieceSVG(s ? 9 : 1, pref('pieces', 'Classic')) }))),
+        h('div', { title: 'How close each side came to the engine’s play, out of 100' }, line3('Accuracy', s => tile(r.accuracy[s]?.toFixed(1), s))), h('hr'),
+        KINDS.map(k => line3(r.kinds[k].name, s => count(k, s), badge(r, k, 22))), h('hr'),
+        h('div', { title: 'The rating each side played at in this game, estimated from accuracy' }, line3('Game Rating', s => tile(r.rating[s], s))), h('hr'),
+        r.phases.map(p => line3(p.name, s => grade(p.v[s]))))),
+        h('div.foot', h('div.in.bar', h('button.btn', { type: 'button', title: 'Review again with more time for each move', onclick: e => { const q = e.currentTarget.getBoundingClientRect(); menu(q.left, q.top - 76, [{ t: '1 second a move', f: () => X.reviewGame(1000) }, { t: '5 seconds a move', f: () => X.reviewGame(5000) }]) } }, 'Look Deeper'), chunky('Start Review', async () => { X.walking = true; await X.go(path[0]); draw() }, { main: true })))]
+    }
+    function walk(r, path, at, seek, line) {
+      const e = r.entries[at], last = at === path.length - 1, v = X.verdicts?.[at + 1], theory = r.entries.findLastIndex(k => k.kind === 9)
+      const next = () => { if (last) return show(false); if (at >= 0 || !X.node) return X.next(); let i = X.node; while (i && !path.includes(i)) i = X.n(i).p; return X.go(i) }   // out of a sideline: back to where it left the game
+      const cell = i => { if (i == null) return h('div'); const k = r.entries[i], mark = k.key || i === theory; return h('div', h('span.bx', mark ? badge(r, k.kind, 18) : null), h('button.m' + (i === at ? '.cur' : '') + (mark ? '.mk' : ''), { type: 'button', style: `--k:${KIND[k.kind]}`, 'data-k': 'm' + i, 'aria-label': `${X.n(path[i]).s}, ${r.kinds[k.kind].name}`, onclick: () => X.go(path[i]) }, fig(X.n(path[i]).s))) }
+      const rows = []; path.forEach((n, i) => { const [w, t] = moveNo(X.n(X.n(n).p).f); if (!w && rows.length) rows.at(-1)[2] = i; else rows.push([parseInt(t), w ? i : null, w ? null : i]) })
+      const key = (i, tip, f, off) => chunky(icon(i), f, { tip, off, k: i }), small = (i, tip, d) => h('button.ib', { type: 'button', title: tip, 'aria-label': tip, 'data-k': tip, onclick: () => attempt(() => seek(d, k => k.key)) }, icon(i))
+      return [h('div.in.talk', h('div.bar', h('button.back', { type: 'button', onclick: () => show(false) }, icon('left'), 'Summary'), h('span', { style: 'flex:1' }), small('left', 'Previous key move', -1), h('span.dim', 'Key Moves'), small('right', 'Next key move', 1)),
+        h('div', { 'aria-live': 'polite' }, e ? speech(h('div.say', { style: `--k:${KIND[e.kind]}` }, badge(r, e.kind, 24), h('b', e.title), v && !e.title.includes('#') ? h('span.ev', evalText(v)) : null), e.say) : speech(X.node ? 'You’re trying your own idea. Press Next to go back to the game.' : 'Ready when you are. Let’s go through it together.')),
+        chunky(last ? 'Finish' : 'Next', next, { main: true, k: 'next' })),
+        h('div.mvs', h('div.in', rows.map(([n, w, k]) => h('div.mrow', h('span.dim', n + '.'), cell(w), cell(k))))),
+        h('div.foot', h('div.in', line(60), h('div.keys', key('first', 'To the start', () => X.go(0), !X.node), key('left', 'One move back', X.back, !X.node), key(X.playing ? 'pause' : 'play', X.playing ? 'Stop the replay' : 'Replay', X.replay, last && !X.playing), key('right', 'One move on', X.next, last), key('last', 'To the end', X.end, last))))]
     }
     return { update: draw }
   },

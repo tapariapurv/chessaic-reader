@@ -264,9 +264,9 @@ func edit(_ j: J) throws -> J {
     case "header": let h = j["header"] as? J ?? [:]; d.change { $0.header = header(h, over: $0.header) }
     case "annotate": let v = verdicts(j); d.change { $0.annotate(v) }; at = find(line, in: d.g)
     case "review":
-        let v = verdicts(j); var r: Review?
-        d.change { r = $0.review(v) }; at = find(line, in: d.g)
-        var s = state(d, at: at); if let r { s["review"] = json(r) }
+        let v = verdicts(j), book = (try? OpeningBook(URL(fileURLWithPath: j.s("path"))))?.length(d.g.mainline.map { d.g.nodes[$0].move }, from: d.g.start) ?? 0; var r: Review?
+        d.change { r = $0.review(v, book: book) }; at = find(line, in: d.g)
+        var s = state(d, at: at); if let r { s["review"] = json(r, d.g) }
         return s
     default: break
     }
@@ -277,9 +277,16 @@ func verdicts(_ j: J) -> [MoveVerdict] {
         MoveVerdict(cp: v.i("cp"), mate: v["mate"] is NSNumber ? v.i("mate") : nil, chance: v["chance"] is NSNumber ? v.d("chance") : winChance(v.i("cp")), depth: v.i("depth"), best: (v["best"] as? [[Int]] ?? []).map { Move($0[0], $0[1], promo: $0[2], castle: $0[3] == 1) })
     }
 }
-func json(_ r: Review) -> J {
-    ["white": r.white ?? -1, "black": r.black ?? -1, "entries": r.entries.map { ["black": $0.black, "kind": $0.kind.rawValue, "accuracy": $0.accuracy, "note": $0.note, "key": $0.kind.key] as J },
-     "kinds": Review.Class.allCases.map { ["name": $0.name, "symbol": $0.symbol, "white": r.count($0, black: false), "black": r.count($0, black: true)] as J }]
+func json(_ r: Review, _ g: Game) -> J {
+    var p = r.start
+    func pair<T>(_ f: (Bool) -> T?) -> [Any] { [false, true].map { f($0) as Any? ?? NSNull() } }
+    return ["sum": Coach.sum(r, g), "accuracy": pair { $0 ? r.black : r.white }, "rating": pair { r.rating(black: $0) },
+            "phases": Review.Phase.allCases.map { f in ["name": f.rawValue.capitalized, "v": pair { r.accuracy(f, black: $0) }] as J },
+            "kinds": Review.Class.allCases.map { k in ["name": k.name, "symbol": k.symbol, "n": pair { r.count(k, black: $0) }] as J },
+            "entries": r.entries.enumerated().map { i, e -> J in
+                let san = p.san(e.move); p.apply(e.move)
+                return ["u": e.move.uci, "black": e.black, "kind": e.kind.rawValue, "key": e.kind.key, "title": Coach.title(e.kind, san), "say": Coach.say(e, i, san)]
+            }]
 }
 func json(_ r: ErrorReport) -> J {
     func rows(_ l: [ErrorReport.Row]) -> [J] { l.map { ["id": $0.id, "moves": $0.moves, "slips": $0.slips, "blunders": $0.blunders, "mean": $0.mean] } }

@@ -24,6 +24,7 @@ import SwiftUI
     // Full analysis and a game against the engine, see Analysis.swift.
     var analysis: Double?
     var review: Review?
+    var walking = false                          // the review shows the moves, not the summary
     var analyst: Task<Void, Never>?
     var graph = true
     private(set) var meter: Engine?              // feeds the evaluation bar and the best move arrows, a second for each position

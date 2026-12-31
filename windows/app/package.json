@@ -1,1 +1,1 @@
-{ "name": "chessaic-reader", "productName": "ChessAic Reader", "version": "1.4.0", "description": "Reads and plays ChessBase databases and trainers", "author": "ChessAic", "license": "UNLICENSED", "private": true, "main": "main.js" }
+{ "name": "chessaic-reader", "productName": "ChessAic Reader", "version": "1.5.0", "description": "Reads and plays ChessBase databases and trainers", "author": "ChessAic", "license": "UNLICENSED", "private": true, "main": "main.js" }

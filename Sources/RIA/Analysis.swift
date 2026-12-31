@@ -37,7 +37,7 @@ extension Session {
             let v: [MoveVerdict]
             do { guard let r = try await verdicts(start, moves, e, ms: ms, { self?.analysis = $0; return self != nil }) else { return }; v = r } catch { Library.shared.error = error.localizedDescription; return }
             guard let self, self.game.start == start, self.game.mainline.map({ self.game.nodes[$0].move }) == moves else { return }
-            if review { var r: Review?; self.change { r = $0.review(v) }; self.review = r } else { self.change { $0.annotate(v) } }
+            if review { var r: Review?; self.change { r = $0.review(v, book: bookLength(start, moves)) }; self.review = r; self.walking = false } else { self.change { $0.annotate(v) } }
             self.graph = true
         }
     }
@@ -74,6 +74,8 @@ extension Session {
 /// White's share of the winning chances over the game. A click goes to the move.
 struct EvalGraph: View {
     let session: Session
+    var review: Review?   // marks the moves that mattered
+    var height: CGFloat = 64
     var body: some View {
         let l = session.game.profile
         GeometryReader { g in
@@ -87,10 +89,19 @@ struct EvalGraph: View {
                 }.fill(Color(white: 0.93))
                 Rectangle().fill(Color.gray).frame(height: 1).offset(y: h / 2)
                 if let i = l.firstIndex(where: { $0.node == session.node }) { Rectangle().fill(Color.accentColor).frame(width: 2).offset(x: min(CGFloat(i) * step, g.size.width - 2)) }
+                if let review {
+                    let kinds = Dictionary(zip(session.game.mainline, review.entries.map(\.kind)), uniquingKeysWith: { a, _ in a })
+                    ForEach(Array(l.enumerated()), id: \.offset) { i, v in
+                        if let k = kinds[v.node], k.key {
+                            Circle().fill(Color(nsColor: k.hue)).stroke(.white.opacity(0.9), lineWidth: 1).frame(width: 8, height: 8)
+                                .position(x: min(max(CGFloat(i) * step, 5), g.size.width - 5), y: min(max(h * (1 - v.chance), 5), h - 5))
+                        }
+                    }
+                }
             }.contentShape(.rect).gesture(DragGesture(minimumDistance: 0).onChanged { d in
                 let i = min(max(Int((d.location.x / step).rounded()), 0), l.count - 1); if l.indices.contains(i) { session.go(l[i].node) }
             })
-        }.frame(height: 64).clipShape(.rect(cornerRadius: 8)).padding(8).help("White’s chances through the game")
+        }.frame(height: height).clipShape(.rect(cornerRadius: 8)).padding(8).help("White’s chances through the game")
             .accessibilityElement().accessibilityLabel("Evaluation graph")
     }
 }
