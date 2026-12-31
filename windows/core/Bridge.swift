@@ -352,7 +352,7 @@ nonisolated(unsafe) let ops: [String: (J) throws -> Any] = [
     },
     "ids": { j in try open(j).views[j.s("key")] ?? [] },
     "headers": { j in let o = try open(j); return j.ints("ids").filter { o.headers.indices.contains($0) }.map { i -> J in var h = json(o.headers[i]); h["i"] = i; return h } },
-    "text": { j in let t = try open(j).db.text(j.i("i")); return ["title": t.title, "body": t.body, "html": t.isHTML] as J },
+    "text": { j in let t = try open(j).db.text(j.i("i")); return ["title": t.title, "body": t.body, "html": t.isHTML ? t.body : richText(t.body), "own": t.isHTML, "source": t.body] as J },
     "groups": { j in
         let o = try open(j), tab = j.s("tab"), hs = o.headers.filter { !$0.isDeleted }
         switch tab {
@@ -403,6 +403,17 @@ nonisolated(unsafe) let ops: [String: (J) throws -> Any] = [
         let o = try open(j); return l.who(j.s("name"), in: o.db, o.headers).map(json) ?? "" as Any
     },
     "fideName": { j in let o = try open(j); return try fideList(j)[j.i("id")].flatMap { nameInDatabase($0, o.db, o.headers) } ?? "" },
+    "textSave": { j in   // file: a text or web page to read; else title, body and html
+        let t = j["file"] != nil ? try GuidingText(file: URL(fileURLWithPath: j.s("file"))) : GuidingText(title: j.s("title"), body: j.s("body"), isHTML: j.b("html"))
+        try pgnDB(j).save(t, at: j["i"] == nil ? nil : j.i("i")); dbs[j.s("db")] = nil; return true
+    },
+    "linked": { j in linkedGame(try open(j).db, j["link"] as? [String] ?? []) ?? -1 },
+    "build": { j in
+        var r = Recipe(); r.title = j.s("title"); r.about = j.s("about"); r.sources = (j["sources"] as? [String] ?? []).map { URL(fileURLWithPath: $0) }
+        r.query = try query(j["query"] as? J ?? [:]); r.best = j.i("best"); r.order = j.s("order"); r.unique = j.b("unique"); r.contents = j.b("contents")
+        let n = try build(r, to: URL(fileURLWithPath: j.s("to"))) { progress($0, "games") }; dbs[j.s("to")] = nil; return n
+    },
+    "disc": { j in try writeDisc(try open(j).db, name: j.s("name"), to: URL(fileURLWithPath: j.s("to"))) { progress($0, "games") }; return true },
     "addPGN": { j in let l = PGN.parse(j.s("pgn")); if l.isEmpty { throw CBError("No game was found in this text.") }; try pgnDB(j).add(l); dbs[j.s("db")] = nil; return l.count },
 
     // Games

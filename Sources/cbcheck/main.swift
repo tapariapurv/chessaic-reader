@@ -11,6 +11,71 @@ if let c = env["RIA_LINK"] {
     dispatchMain()
 }
 
+// cbcheck repertoires <book.bin> <openings.tsv> <out.pgn> makes the ready-made repertoires from the book: the side that learns has one answer, the other all that masters often play.
+if CommandLine.arguments.count == 5, CommandLine.arguments[1] == "repertoires" {
+    let book = try OpeningBook(URL(fileURLWithPath: CommandLine.arguments[2])); Openings.load(try String(contentsOfFile: CommandLine.arguments[3], encoding: .utf8))
+    // Name, side, about, then lines: the first is where the opening starts, the others say what the learner plays where the book's favourite does not fit.
+    let all: [(String, Bool, String, [String])] = [
+        ("Italian Game", false, "Quick development and pressure on f7", ["e4 e5 Nf3 Nc6 Bc4", "e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3", "e4 e5 Nf3 Nc6 Bc4 Nf6 d3"]),
+        ("Ruy Lopez", false, "The classical fight for the centre", ["e4 e5 Nf3 Nc6 Bb5"]),
+        ("Scotch Game", false, "Open the centre on move three", ["e4 e5 Nf3 Nc6 d4 exd4 Nxd4"]),
+        ("Vienna Game", false, "Flexible, with f4 in the air", ["e4 e5 Nc3", "e4 e5 Nc3 Nf6 f4"]),
+        ("Open Sicilian", false, "Main lines with d4 against 1…c5", ["e4 c5", "e4 c5 Nf3 d6 d4", "e4 c5 Nf3 Nc6 d4", "e4 c5 Nf3 e6 d4"]),
+        ("Alapin Sicilian", false, "2.c3, a simple answer to 1…c5", ["e4 c5 c3"]),
+        ("French Defence: Advance", false, "Space with e5 against 1…e6", ["e4 e6 d4 d5 e5"]),
+        ("Caro-Kann: Advance", false, "Space with e5 against 1…c6", ["e4 c6 d4 d5 e5"]),
+        ("Queen’s Gambit", false, "Pressure on d5 from the start", ["d4 d5 c4"]),
+        ("London System", false, "One solid setup against nearly everything", ["d4", "d4 d5 Bf4", "d4 Nf6 Bf4", "d4 e6 Bf4", "d4 g6 Bf4", "d4 d6 Bf4", "d4 d5 Bf4 Nf6 e3", "d4 Nf6 Bf4 d5 e3", "d4 Nf6 Bf4 e6 e3", "d4 Nf6 Bf4 g6 e3"]),
+        ("Catalan Opening", false, "Queen’s Gambit with a bishop on g2", ["d4 Nf6 c4 e6 g3"]),
+        ("English Opening", false, "1.c4, control from the side", ["c4"]),
+        ("Sicilian: Najdorf", true, "The sharpest answer to 1.e4", ["e4 c5", "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6"]),
+        ("French Defence", true, "Solid, with a counter-attack on d4", ["e4 e6"]),
+        ("Caro-Kann Defence", true, "Solid, with a free light-squared bishop", ["e4 c6"]),
+        ("Open Games: 1…e5", true, "Answers to the Italian, Ruy Lopez and more", ["e4 e5"]),
+        ("Scandinavian Defence", true, "Challenge the centre at once", ["e4 d5"]),
+        ("Pirc Defence", true, "Let White build, then strike back", ["e4 d6", "e4 d6 d4 Nf6", "e4 d6 d4 Nf6 Nc3 g6"]),
+        ("Queen’s Gambit Declined", true, "The classical answer to 1.d4", ["d4 d5", "d4 d5 c4 e6"]),
+        ("Slav Defence", true, "Hold d5 and keep the bishop free", ["d4 d5", "d4 d5 c4 c6"]),
+        ("King’s Indian Defence", true, "Give up the centre, attack the king", ["d4 Nf6", "d4 Nf6 c4 g6", "d4 Nf6 c4 g6 Nc3 Bg7", "d4 Nf6 c4 g6 Nc3 Bg7 e4 d6", "d4 Nf6 c4 g6 Nf3 Bg7 Nc3 O-O", "d4 Nf6 c4 g6 Nf3 Bg7 g3 O-O", "d4 Nf6 Nf3 g6"]),
+        ("Nimzo-Indian Defence", true, "Pin the knight and fight for e4", ["d4 Nf6", "d4 Nf6 c4 e6", "d4 Nf6 c4 e6 Nc3 Bb4"]),
+        ("Grünfeld Defence", true, "Let White have the centre, then attack it", ["d4 Nf6", "d4 Nf6 c4 g6", "d4 Nf6 c4 g6 Nc3 d5"]),
+        ("Dutch Defence", true, "1…f5, for attacking players", ["d4 f5"]),
+    ]
+    func parse(_ s: String) -> [Move] { PGN.parse("[White \"a\"]\n\n" + s + " *").first.map { g in g.mainline.compactMap { g.nodes[$0].move } } ?? [] }
+    func key(_ p: Position) -> String { p.fen.split(separator: " ").prefix(4).joined(separator: " ") }
+    var out = ""
+    for (name, black, about, lines) in all {
+        var mine: [String: Move] = [:]
+        for l in lines { let m = parse(l); check(m.count == l.split(separator: " ").count, "\(name): \(l)"); var p = Position.start; for x in m { if p.black == black { mine[key(p)] = x }; p.apply(x) } }
+        let root = parse(lines[0]); var g = Game(), n = 0, p = Position.start
+        for m in root { n = g.play(m, at: n); p.apply(m) }
+        var chapters: [(String, Game)] = []
+        func grow(_ g: inout Game, _ n: Int, _ p: Position, _ ply: Int, _ weight: Double) {
+            let l = book.moves(p), sum = l.reduce(0) { $0 + $1.total }
+            if p.black == black { if let m = mine[key(p)] ?? (sum >= 40 ? l.first?.move : nil) { let c = g.play(m, at: n); grow(&g, c, p.after(m), ply + 1, weight) }; return }
+            guard sum >= 40, ply < 22, weight > 0.02 else { return }
+            for m in l.prefix(4) where Double(m.total) / Double(sum) >= 0.1 { let c = g.play(m.move, at: n); grow(&g, c, p.after(m.move), ply + 1, weight * Double(m.total) / Double(sum)) }
+        }
+        // Down to the first choice of the other side; each of its moves is a chapter.
+        while p.black == black, let m = mine[key(p)] ?? book.moves(p).first?.move { n = g.play(m, at: n); p.apply(m) }
+        let l = book.moves(p), sum = l.reduce(0) { $0 + $1.total }
+        for m in l.prefix(6) where Double(m.total) / Double(sum) >= 0.03 {
+            var c = g; let k = c.play(m.move, at: n); grow(&c, k, p.after(m.move), root.count + 2, 1)
+            var short = g; let e = short.play(m.move, at: n); if let r = mine[key(p.after(m.move))] { _ = short.play(r, at: e) }
+            var title = Openings.classify(short)?.name ?? name; let san = "\(p.fullmove)\(p.black ? "…" : ".")\(p.san(m.move))"; title += ", " + san
+            chapters.append((title, c))
+        }
+        var leaves = 0
+        for (t, c) in chapters {
+            var c = c; leaves += c.nodes.count { $0.children.isEmpty }
+            c.header.white = t; c.header.event = name; c.header.annotator = about; c.header.source = black ? "Black" : "White"; c.header.result = "*"
+            out += PGN.write(c) + "\n"
+        }
+        print(name, chapters.count, "chapters", leaves, "lines")
+        check(leaves >= 8, "\(name) has lines")
+    }
+    try out.write(toFile: CommandLine.arguments[4], atomically: true, encoding: .utf8); print(out.utf8.count, "bytes"); exit(0)
+}
 // cbcheck book <out> <pgn>... makes the book that comes with the app.
 if CommandLine.arguments.count > 3, CommandLine.arguments[1] == "book" {
     let out = URL(fileURLWithPath: CommandLine.arguments[2]), d = OpeningBook.build(try CommandLine.arguments.dropFirst(3).map { try PGNDatabase(URL(fileURLWithPath: $0)) }, least: 5)

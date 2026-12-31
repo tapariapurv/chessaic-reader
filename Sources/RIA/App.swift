@@ -20,6 +20,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
         Cloud.shared.start()
         Task { try? await Task.sleep(for: .seconds(15)); await OnlineDatabase.shared.daily(); await Updater.daily() }
+        Task { try? await Task.sleep(for: .seconds(8)); await Library.shared.follow() }
         if UserDefaults.standard.bool(forKey: "lend") { RemoteEngines.shared.lend(true) }
         UserDefaults.standard.register(defaults: ["autoUpdate": true, "figurines": true, "coordinates": true, "showLast": true, "textSize": 14.0, "multipv": 1, "folders": true])
         NSApp.setActivationPolicy(.regular)
@@ -48,7 +49,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
 
 /// What a board window shows. The same game never opens twice.
 /// `node` is the move to show; `prep` opens the Reference tab on the games of one player.
-struct BoardRequest: Codable, Hashable { var db: URL?, index: Int?, video: URL?, pgn: String?, new: UUID?, node: Int?, prep: ReferenceFilter? }
+struct BoardRequest: Codable, Hashable { var db: URL?, index: Int?, video: URL?, pgn: String?, new: UUID?, node: Int?, prep: ReferenceFilter?, tour: Bool?, panel: String?, level: Int?, review: Bool? }
 
 /// Opens windows from anywhere.
 @MainActor enum Go {
@@ -66,6 +67,7 @@ struct BoardRequest: Codable, Hashable { var db: URL?, index: Int?, video: URL?,
     static func board(_ g: Game) { board(BoardRequest(pgn: PGN.write(g), new: UUID())) }
     static func report(_ r: ReportRequest) { window?(id: "report", value: r) }
     static func new() { board(BoardRequest(new: UUID())) }
+    static func sheet(_ s: HomeSheet) { database(); Library.shared.sheet = s }
     static func last() {
         if let l = UserDefaults.standard.stringArray(forKey: "last"), l.count == 2, let i = Int(l[1]), FileManager.default.fileExists(atPath: l[0]) { board(URL(fileURLWithPath: l[0]), i) }
     }
@@ -92,10 +94,11 @@ struct BoardRequest: Codable, Hashable { var db: URL?, index: Int?, video: URL?,
 
 /// What all windows share: the blue strip reaches the top edge, files can be dropped anywhere.
 struct Chrome: ViewModifier {
+    var w: WindowState?, home = false
     @Environment(\.openWindow) private var open
     @AppStorage("appearance") private var appearance = ""
     func body(content: Content) -> some View {
-        content.background(Color(nsColor: .windowBackgroundColor)).ignoresSafeArea(edges: .top)
+        content.modifier(TourLayer(w: w, home: home)).background(Color(nsColor: .windowBackgroundColor)).ignoresSafeArea(edges: .top)
             .dropDestination(for: URL.self) { u, _ in openFiles(u); return true }
             .onAppear { Go.window = open }
             .onChange(of: appearance, initial: true) { NSApp.appearance = appearance == "dark" ? NSAppearance(named: .darkAqua) : appearance == "light" ? NSAppearance(named: .aqua) : nil }
@@ -122,7 +125,7 @@ enum Dialog: String, Identifiable { case header, setup, goto, before, after, eng
 
 /// One board window.
 @MainActor @Observable final class WindowState {
-    static let tabs = ["Notation", "Review", "Table", "Training", "Score sheet", "Openings Book", "Online", "Reference", "Plans", "Monte Carlo"]
+    static let tabs = ["Notation", "Review", "Table", "Training", "Score sheet", "Openings Book", "Online", "Reference", "Plans", "Monte Carlo", "Endgames"]
     let session = Session()
     private(set) var model: DatabaseModel?
     var dialog: Dialog?
@@ -135,6 +138,7 @@ enum Dialog: String, Identifiable { case header, setup, goto, before, after, eng
     var videoAt = 0.52
     var kibitzerAt = 0.7
     var notes = true
+    var touring = false
     private var begun = false
     /// What the window holds now. Its request follows, so opening a game again or reopening the app shows that game.
     var shown: BoardRequest? {
@@ -152,6 +156,10 @@ enum Dialog: String, Identifiable { case header, setup, goto, before, after, eng
         else if let g = r?.pgn.flatMap({ PGN.parse($0).first }) { session.load(g) }
         else { session.new() }
         if let f = r?.prep { filter = f; session.flipped = f.color == 1; tab = "Reference" }
+        if let t = r?.panel { tab = t }
+        if let l = r?.level { session.playLevel(l) }
+        if r?.review == true { session.reviewGame() }
+        if r?.tour == true { touring = true }
     }
     func nextTab() { let t = Self.tabs; tab = t[((t.firstIndex(of: tab) ?? 0) + 1) % t.count] }
     func layout(_ n: String) {
@@ -168,12 +176,9 @@ enum Dialog: String, Identifiable { case header, setup, goto, before, after, eng
         let a = link.trimmingCharacters(in: CharacterSet(charactersIn: ");")).split(separator: ",", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " '\"")) }
         guard let kind = a.first, a.count > 1, let db = session.database?.db ?? model?.db else { return }
         if kind == "tag_game", a.count >= 8 {
-            let hit = (0..<db.count).filter { let h = db.header($0); return !h.isText && h.white == name(a[1], a[2]) && h.black == name(a[3], a[4]) }
-            let best = hit.first { let h = db.header($0); return (a[5].isEmpty || h.event == a[5]) && (Int(a[7]) ?? 0 == 0 || h.year == Int(a[7])) } ?? hit.first
-            if let best, let m = session.database ?? model { open(m, best) } else { Library.shared.error = "The linked game was not found in this database." }
+            if let best = linkedGame(db, a), let m = session.database ?? model { open(m, best) } else { Library.shared.error = "The linked game was not found in this database." }
         } else { medium(a[1]) }
     }
-    private func name(_ last: String, _ first: String) -> String { first.isEmpty ? last : "\(last), \(first)" }
     /// Opens a file that a game or text names, by its Windows path below the database's folder.
     func medium(_ path: String) {
         guard let db = session.database?.db ?? model?.db else { return }
@@ -229,7 +234,7 @@ struct Commands: SwiftUI.Commands {
     @AppStorage("sounds") private var sounds = false
     var body: some SwiftUI.Commands {
         let s = w?.session, moved = (s?.node ?? 0) > 0, _ = Go.window = open
-        CommandGroup(after: .appInfo) { Button("Check for Updates…") { Task { await Updater.check() } } }
+        CommandGroup(after: .appInfo) { Button("Check for Updates…") { Task { await Updater.check() } }; Button("Welcome Tour") { Tour.start() } }
         CommandGroup(replacing: .newItem) {
             Button("New Game") { if let w { w.new() } else { Go.new() } }.keyboardShortcut("n")
             Button("Board Window") { Go.new() }.keyboardShortcut("b")
@@ -266,6 +271,7 @@ struct Commands: SwiftUI.Commands {
             Button("Delete All Variations and Commentary") { s?.clearAll() }.keyboardShortcut("y", modifiers: [.command, .shift]).disabled(s == nil)
         }
         CommandGroup(before: .sidebar) {
+            Button("Search for a Command…") { Tour.front?.searching.toggle() }.keyboardShortcut("k")
             Button(l == nil ? "Flip Board" : "Filter List…") { if let l { l.search = true } else { s?.flipped.toggle() } }.keyboardShortcut("f").disabled(s == nil && l == nil)
             Button(w?.three == true ? "Board 2D" : "3D Board") { w?.three.toggle() }.disabled(s == nil)
             Toggle("Coordinates", isOn: $coordinates); Toggle("Show Arrows", isOn: $showLast); Toggle("Board Sounds", isOn: $sounds)
@@ -291,7 +297,7 @@ struct Commands: SwiftUI.Commands {
             Button("Get Engines…") { w?.dialog = .engines }.disabled(s == nil)
             Button("Plans in Words") { w?.tab = "Plans" }.keyboardShortcut("p", modifiers: [.command, .option]).disabled(w == nil)
             Button("Monte Carlo") { w?.tab = "Monte Carlo" }.disabled(w == nil)
-            Button("Default Kibitzer") { s?.toggleKibitzer() }.keyboardShortcut("k").disabled(s == nil)
+            Button("Default Kibitzer") { s?.toggleKibitzer() }.keyboardShortcut("k", modifiers: [.command, .option]).disabled(s == nil)
             Button("Remove All Kibitzers") { s?.removeKibitzers() }.disabled(s?.kibitzers.isEmpty != false)
         }
     }

@@ -17,6 +17,7 @@ import SwiftUI
     /// Shown once, over whichever window is in front.
     var error: String? { didSet { if let e = error { error = nil; DispatchQueue.main.async { let a = NSAlert(); a.messageText = "Something Went Wrong"; a.informativeText = e; a.runModal() } } } }
     var passwordFor: URL?
+    var sheet: HomeSheet?
     var show: URL?
     private var opened: [URL: DatabaseModel] = [:]
     private(set) var links: [String] = UserDefaults.standard.stringArray(forKey: "links") ?? []
@@ -48,7 +49,7 @@ import SwiftUI
     nonisolated static func scan(_ dir: URL) -> [URL] {
         guard let e = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil, options: [.skipsPackageDescendants]) else { return [] }
         return e.compactMap { $0 as? URL }.filter {
-            ["cbh", "pgn", "chessaic", "ctg"].contains($0.pathExtension.lowercased()) && !$0.path.contains("/Original videos/")
+            ["cbh", "pgn", "chessaic", "ctg"].contains($0.pathExtension.lowercased()) && !$0.path.contains("/Original videos/") && !$0.path.contains("/For ChessBase/")
         }
     }
 
@@ -86,7 +87,10 @@ import SwiftUI
         let stem = url.deletingPathExtension().lastPathComponent
         let all = (try? FileManager.default.contentsOfDirectory(at: url.deletingLastPathComponent(), includingPropertiesForKeys: nil)) ?? []
         let ext = url.pathExtension.lowercased()
-        if ext == "pgn" || ext == "chessaic" { return [url] }
+        if ext == "pgn" || ext == "chessaic" {
+            let side = url.deletingPathExtension().appendingPathExtension("html"); var dir: ObjCBool = false
+            return FileManager.default.fileExists(atPath: side.path, isDirectory: &dir) && dir.boolValue ? [url, side] : [url]
+        }
         return all.filter { f in
             guard f.deletingPathExtension().lastPathComponent == stem, f.pathExtension.lowercased() != "pgn" else { return false }
             return (ext == "ctg") == ["ctg", "cto", "ctb"].contains(f.pathExtension.lowercased())
@@ -198,7 +202,7 @@ struct Installer {
 
     private func copy(_ db: URL) throws -> Int {
         let files = Library.family(db)
-        if ["pgn", "chessaic"].contains(db.pathExtension.lowercased()) {
+        if files.count == 1, ["pgn", "chessaic"].contains(db.pathExtension.lowercased()) {
             var to = Library.installed.appendingPathComponent(db.lastPathComponent)
             if fm.fileExists(atPath: to.path) { to = target(db.deletingPathExtension().lastPathComponent).appendingPathExtension("pgn") }
             try fm.copyItem(at: db, to: to)
@@ -278,18 +282,20 @@ struct Installer {
     @ObservationIgnored private var kept: [String: Any] = [:]
     var sort: (column: String, ascending: Bool) = ("", true) { didSet { reload() } }
     private var run = 0
-    let videos: [URL]
+    private(set) var videos: [URL] = []
 
     init(_ d: Database) {
         db = d; id = d.url
-        let media = d.url.deletingPathExtension().appendingPathExtension("html")
+        findVideos(); reload()
+    }
+    func findVideos() {
+        let media = id.deletingPathExtension().appendingPathExtension("html")
         let files = (try? FileManager.default.contentsOfDirectory(at: media, includingPropertiesForKeys: nil)) ?? []
         let mp4 = Set(files.filter { $0.pathExtension.lowercased() == "mp4" }.map { $0.deletingPathExtension().lastPathComponent })
         videos = files.filter { f in
             let e = f.pathExtension.lowercased()
             return ["mp4", "m4v", "mov"].contains(e) || e == "wmv" && !mp4.contains(f.deletingPathExtension().lastPathComponent)
         }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
-        reload()
     }
     var title: String { db.name }
     var games: Int { rows.count }

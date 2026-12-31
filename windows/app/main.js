@@ -7,7 +7,7 @@ if (process.env.CHESSAIC_DATA) app.setPath('userData', process.env.CHESSAIC_DATA
 else if (!app.requestSingleInstanceLock()) app.exit()
 const res = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..', '..', 'Resources')
 const bundled = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..', 'bundle')
-const data = (...p) => path.join(app.getPath('userData'), ...p), library = (...p) => data('Library', ...p)
+const data = (...p) => path.join(app.getPath('userData'), ...p), library = (...p) => process.windowsStore ? path.join(app.getPath('home'), 'ChessAic Reader', ...p) : data('Library', ...p)   // Windows deletes the AppData of a Store app with the app, and the games must stay
 const exists = p => fs.existsSync(p), ext = p => path.extname(p).slice(1).toLowerCase(), stem = p => path.basename(p, path.extname(p))
 const fail = s => { throw new Error(s) }
 
@@ -44,8 +44,8 @@ class Core {
   }
 }
 const live = new Core(), heavy = new Core()
-const LONG = new Set(['fideMake', 'fideSearch', 'fideWho', 'fideName', 'similar', 'novelty', 'openingReport', 'style', 'identify', 'duplicates', 'gaps', 'install', 'export', 'reference', 'search', 'merge'])
-const WRITES = { deleteGames: 'db', rename: 'db', addPGN: 'db', repertoireAdd: 'db', export: 'to' }
+const LONG = new Set(['fideMake', 'fideSearch', 'fideWho', 'fideName', 'similar', 'novelty', 'openingReport', 'style', 'identify', 'duplicates', 'gaps', 'install', 'export', 'reference', 'search', 'merge', 'build', 'disc'])
+const WRITES = { deleteGames: 'db', rename: 'db', addPGN: 'db', textSave: 'db', build: 'to', repertoireAdd: 'db', export: 'to' }
 async function core(w, j) {
   if (j.op === 'reference') j = { ...j, key: 'reference' + w.id }
   if (j.key === 'reference') return heavy.call({ ...j, key: j.key + w.id })   // the long thread found these games and keeps the list
@@ -92,7 +92,7 @@ nativeTheme.on('updated', () => BrowserWindow.getAllWindows().forEach(w => { try
 const DB = ['cbh', 'pgn', 'ctg', 'chessaic']
 async function walk(dir, f, depth = 6) {
   let l = []; try { l = await fsp.readdir(dir, { withFileTypes: true }) } catch { return }
-  for (const e of l) { const p = path.join(dir, e.name); if (e.isDirectory()) { if (depth && e.name !== 'Original videos' && !e.name.startsWith('Installing-')) await walk(p, f, depth - 1) } else f(p) }
+  for (const e of l) { const p = path.join(dir, e.name); if (e.isDirectory()) { if (depth && !['Original videos', 'For ChessBase'].includes(e.name) && !e.name.startsWith('Installing-')) await walk(p, f, depth - 1) } else f(p) }
 }
 const myGames = () => library('My Games.pgn'), repertoire = black => library((black ? 'Black' : 'White') + ' Repertoire.pgn')
 async function databases() {
@@ -102,8 +102,9 @@ async function databases() {
   return l.map((p, i) => { const s = fs.statSync(p); return { path: p, name: stem(p), kind: ext(p), size: s.size, at: s.mtimeMs, folder: path.relative(library(), path.dirname(p)).split(path.sep)[0] || '', outside: !p.startsWith(library()), own: own.has(p) } })
 }
 const free = p => { if (!exists(p)) return p; const e = path.extname(p), b = p.slice(0, p.length - e.length); let n = 2; while (exists(`${b} ${n}${e}`)) n++; return `${b} ${n}${e}` }
+const side = db => path.join(path.dirname(db), stem(db) + '.html')   // the films of a database
 async function family(p) {   // all files that make up one database
-  const s = stem(p).toLowerCase(), all = await fsp.readdir(path.dirname(p)), only = ext(p) === 'pgn' ? ['pgn'] : ext(p) === 'ctg' ? ['ctg', 'cto', 'ctb'] : null
+  const s = stem(p).toLowerCase(), all = await fsp.readdir(path.dirname(p)), only = ext(p) === 'pgn' ? ['pgn', 'html'] : ext(p) === 'ctg' ? ['ctg', 'cto', 'ctb'] : null
   return all.filter(n => stem(n).toLowerCase() === s && (only ? only.includes(ext(n)) : !['exe', 'pgn', 'cbv', 'ctg'].includes(ext(n)))).map(n => path.join(path.dirname(p), n))
 }
 async function install(w, p, password) {
@@ -156,6 +157,7 @@ const run = (cmd, args) => new Promise((yes, no) => spawn(cmd, args, { windowsHi
 let checking = false, installer = null
 const older = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); return false }
 async function checkUpdates(w, quiet) {
+  if (process.windowsStore) { if (!quiet) shell.openExternal('ms-windows-store://downloadsandupdates'); return }   // the Store updates it
   if (checking) return; checking = true
   const page = 'https://github.com/tapariapurv/chessaic-reader/releases/latest', ask = o => dialog.showMessageBox(w, { type: 'info', title: 'ChessAic Reader', noLink: true, ...o }).then(r => r.response)
   try {
@@ -327,7 +329,7 @@ const person = async (w, id, photos) => {
   return p
 }
 
-const filters = { any: [{ name: 'Chess files', extensions: ['cbh', 'pgn', 'chessaic', 'ctg', 'cbv', 'cbz', 'exe'] }], pgn: [{ name: 'PGN', extensions: ['pgn'] }], games: [{ name: 'Games', extensions: ['pgn', 'zip', '7z'] }], exe: [{ name: 'Chess engines', extensions: ['exe'] }], ctg: [{ name: 'Opening books', extensions: ['ctg'] }] }
+const filters = { text: [{ name: 'Texts and web pages', extensions: ['html', 'htm', 'txt', 'md'] }], any: [{ name: 'Chess files', extensions: ['cbh', 'pgn', 'chessaic', 'ctg', 'cbv', 'cbz', 'exe'] }], pgn: [{ name: 'PGN', extensions: ['pgn'] }], games: [{ name: 'Games', extensions: ['pgn', 'zip', '7z'] }], exe: [{ name: 'Chess engines', extensions: ['exe'] }], ctg: [{ name: 'Opening books', extensions: ['ctg'] }] }
 const calls = {
   core, settings: () => settings, set: (w, k, v) => set(k, v), openWindow: (w, k, a) => { openWindow(k, a) }, cancel: (w, op) => { live.cancel(op + w.id); heavy.cancel(op + w.id) },
   fide, fideGet, person,
@@ -342,6 +344,21 @@ const calls = {
   databases, myGames: async () => { if (!exists(myGames())) { fs.mkdirSync(library(), { recursive: true }); fs.writeFileSync(myGames(), '') } return myGames() },
   repertoire: (w, black) => { const p = repertoire(black); if (!exists(p)) { fs.mkdirSync(library(), { recursive: true }); fs.writeFileSync(p, '') } return p },
   memory: (w, m) => { const p = library('Repertoire Training.json'); if (m) return writeSafely(p, JSON.stringify(m)); try { return JSON.parse(fs.readFileSync(p, 'utf8')) } catch { return {} } },
+  readyMade: () => fs.readFileSync(path.join(res, 'repertoires.pgn'), 'utf8'),
+  addFilms: async (w, db) => {
+    const l = (await dialog.showOpenDialog(w, { properties: ['openFile', 'multiSelections'], filters: [{ name: 'Videos', extensions: ['mp4', 'webm', 'mov', 'wmv', 'avi'] }] })).filePaths, d = side(db)
+    if (l.length) await fsp.mkdir(d, { recursive: true }); for (const f of l) await fsp.cp(f, path.join(d, path.basename(f)), { force: false }); return l.length
+  },
+  films: (w, db) => [path.dirname(db), side(db)].flatMap(d => exists(d) && fs.statSync(d).isDirectory() ? fs.readdirSync(d).filter(f => /\.(wmv|mp4|avi|webm|mov)$/i.test(f)).map(f => path.join(d, f)) : []),
+  makeDisc: async (w, db, name) => {   // a folder with everything that belongs on the disc
+    const at = (await dialog.showOpenDialog(w, { title: 'Where should the DVD folder go?', buttonLabel: 'Save Here', properties: ['openDirectory', 'createDirectory'] })).filePaths[0]; if (!at) return null
+    const s = name.replace(/[\\/:*?"<>|]/g, ' ').trim().slice(0, 60) || 'Database', to = free(path.join(at, s + ' DVD')); await fsp.mkdir(to)
+    try {
+      for (const d of ['For ChessBase', 'Texts']) await fsp.mkdir(path.join(to, d)); await core(w, { op: 'disc', db, name, to })
+      const pgn = (await fsp.readdir(to)).find(f => ext(f) === 'pgn'); if (exists(side(db))) await fsp.cp(side(db), path.join(to, stem(pgn) + '.html'), { recursive: true })
+    } catch (e) { await fsp.rm(to, { recursive: true, force: true }); throw e }
+    shell.openPath(to); return to
+  },
   newDatabase: (w, name) => { const p = free(library(name.replace(/[\\/:*?"<>|]/g, ' ').trim() + '.pgn')); fs.mkdirSync(library(), { recursive: true }); fs.writeFileSync(p, ''); tell('library'); return p },
   open: async (w, p) => { if (!DB.includes(ext(p))) return install(w, p); if (!p.startsWith(library()) && !(settings.linked || []).includes(p)) { set('linked', [...settings.linked || [], p]); tell('library') } return { open: p } },
   install, runForeign: (w, p) => shell.openPath(p), reveal: (w, p) => shell.showItemInFolder(p), link: (w, u) => { if (/^https?:/.test(u)) shell.openExternal(u) },
@@ -354,6 +371,12 @@ const calls = {
   chooseFile: async (w, kind) => (await dialog.showOpenDialog(w, { properties: ['openFile'], filters: [...filters[kind] || filters.any, { name: 'All files', extensions: ['*'] }] })).filePaths[0],
   chooseFolder: async w => (await dialog.showOpenDialog(w, { properties: ['openDirectory'] })).filePaths[0],
   chooseSave: async (w, name) => (await dialog.showSaveDialog(w, { defaultPath: name, filters: filters.pgn })).filePath,
+  coach: (w, change) => {   // reviewed games and puzzles, changed in one place so that two windows cannot overwrite each other
+    const p = library('Coach.json'); let m = {}; try { m = JSON.parse(fs.readFileSync(p, 'utf8')) } catch (e) { if (exists(p)) { if (change) fs.copyFileSync(p, p + '.damaged') } }
+    if (change) { m.games = { ...m.games, ...change.games }; const was = m.puzzles || {}, l = { ...was }; for (const k in change.puzzles) l[k] = change.answer || !was[k] ? change.puzzles[k] : was[k]; m.puzzles = l; writeSafely(p, JSON.stringify(m)) } return m
+  },
+  readPGN: (w, p) => { if (ext(p) !== 'pgn' || !path.resolve(p).startsWith(library() + path.sep)) fail('This is not one of your databases.'); return fs.readFileSync(p, 'utf8') },
+  saveBytes: async (w, name, b) => { const e = path.extname(name).slice(1), p = (await dialog.showSaveDialog(w, { defaultPath: name, filters: [{ name: e.toUpperCase(), extensions: [e] }] })).filePath; if (p) fs.writeFileSync(p, b); return !!p },
   exportText: async (w, name, text) => { const p = (await dialog.showSaveDialog(w, { defaultPath: name })).filePath; if (p) fs.writeFileSync(p, text); return !!p },
   engines: () => engineList(), installEngine, stop: (w, key) => jobs.get(key)?.abort(),
   removeEngine: async (w, id) => { if ((settings.engines || []).some(e => e.id === id)) set('engines', settings.engines.filter(e => e.id !== id)); else await fsp.rm(data('Engines', id), { recursive: true, force: true }); tell('engines') },
@@ -382,6 +405,7 @@ app.on('second-instance', (e, argv) => openArgs(argv))
 app.on('window-all-closed', () => app.quit())
 app.on('will-quit', engines.closeAll)
 app.whenReady().then(() => {
+  if (process.windowsStore && !exists(library()) && exists(data('Library'))) fs.cpSync(data('Library'), library(), { recursive: true })   // games from the version outside the Store
   cloudSoon(3000); setTimeout(onlineSoon, 15000); if (settings.lend?.on) try { lend().catch(() => {}) } catch {}
   protocol.handle('media', serve); nativeTheme.themeSource = settings.appearance || 'system'; Menu.setApplicationMenu(null)
   fs.mkdirSync(library(), { recursive: true }); for (const n of fs.readdirSync(library())) if (n.startsWith('Installing-')) fs.rmSync(library(n), { recursive: true, force: true })

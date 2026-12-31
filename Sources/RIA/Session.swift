@@ -17,6 +17,14 @@ import SwiftUI
     private(set) var text: GuidingText?
     private(set) var video: VideoModel?
     private(set) var edited = false
+    // The coach: verdicts behind the review, the slip being solved, those already solved, a game against a level, an endgame.
+    @ObservationIgnored var judged: [MoveVerdict] = []
+    var finding: Finding?
+    var found: Set<Int> = []
+    var match: Match?
+    var drill: Drill?
+    @ObservationIgnored var defending = false   // the move being played is the other side's
+    func clean() { edited = false }             // practice positions need no saving
     private(set) var hasContent = false
     var flipped = false
     var choosing: (from: Int, to: Int)?          // waiting for the promotion piece
@@ -31,7 +39,7 @@ import SwiftUI
     var bar = false { didSet { runMeter() } }
     var hints = false { didSet { runMeter() } }
     /// The best move here and the best answer to it, once the engine has looked at this position.
-    var bestMoves: ArraySlice<Move> { hints && frozen == nil && meter?.position == position ? meter?.lines.first?.pv.prefix(2) ?? [] : [] }
+    var bestMoves: ArraySlice<Move> { if let f = finding { return f.over ? [f.best] : [] }; if let h = drill?.hint { return [h] }; return hints && frozen == nil && meter?.position == position ? meter?.lines.first?.pv.prefix(2) ?? [] : [] }
     var opponent: Engine?
     var engineBlack = true
     var playedFrom = 0  // moves from here on belong to the game against the engine
@@ -41,7 +49,7 @@ import SwiftUI
     var training = false { didSet { quizMessage = "" } } // the moves to come are hidden and must be found
     private var player: Timer?
     var autoplay = false { didSet { player?.invalidate(); if autoplay { player = .scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.step() } } } } }
-    private func step() { if game.next(node) == nil { autoplay = false } else { forward() } }
+    private func step() { if game.next(node) == nil { autoplay = false } else { forward(); if owner?.tab == "Review", let r = reviewed, let i = reviewIndex, r.entries[i].kind.slip, !found.contains(i) { autoplay = false } } }
 
     // Training: moves after `quiz` stay hidden until it is solved.
     private(set) var quiz: Training?
@@ -53,7 +61,7 @@ import SwiftUI
 
     private func reset() {
         video?.close(); video = nil; text = nil; autoplay = false; choosing = nil; solved = []; edited = false; undo = []; redo = []; hasContent = true; frozen = nil; training = false
-        stopAnalysis(); stopPlaying(); review = nil
+        stopAnalysis(); stopPlaying(); review = nil; judged = []; finding = nil; found = []; match = nil; drill = nil
     }
     func open(_ m: DatabaseModel, _ i: Int) {
         do {
@@ -80,6 +88,8 @@ import SwiftUI
     private func moved() {
         position = game.position(at: node)
         kibitzers.forEach { $0.analyse(position) }; meter?.analyse(position)
+        if let f = finding, node != f.parent { finding = nil }
+        if match != nil { checkMatch() }
         if opponent != nil { reply() }
         quiz = nil; hintsShown = 0; quizMessage = ""
         if video == nil, !solved.contains(node) {
@@ -113,6 +123,11 @@ import SwiftUI
         if fits.count > 1, promo == nil { choosing = (f, t); return }
         let m = fits.first { Int($0.promo) == promo ?? 0 } ?? fits[0]
         choosing = nil
+        if finding != nil { return tryMove(m) }
+        if let d = drill, !defending {
+            guard !d.over, !d.busy, game.next(node) == nil, position.black == endings[d.index].black else { return }
+            let san = position.san(m); defer { drilled(m, san) }
+        }
         if let q = quiz { return answer(m, q) }
         if training, game.next(node) != nil {
             if let c = game.nodes[node].children.first(where: { game.nodes[$0].move == m }) { let s = position.san(m); go(c); quizMessage = "\(s) is right."; click() }

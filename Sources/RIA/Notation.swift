@@ -225,7 +225,7 @@ struct GuideView: NSViewRepresentable {
             else if let f = try? safePath(path, in: folder), let d = try? Data(contentsOf: f, options: .mappedIfSafe) {
                 data = d; mime = ["jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "gif": "image/gif", "bmp": "image/bmp", "css": "text/css"][f.pathExtension.lowercased()] ?? "application/octet-stream"
             }
-            let head = ["Content-Type": "\(mime); charset=utf-8", "Content-Security-Policy": "default-src 'none'; img-src cb:; style-src cb: 'unsafe-inline'"]
+            let head = ["Content-Type": "\(mime); charset=utf-8", "Content-Security-Policy": "default-src 'none'; img-src cb: data:; style-src cb: 'unsafe-inline'"]
             t.didReceive(HTTPURLResponse(url: u, statusCode: 200, httpVersion: nil, headerFields: head)!); t.didReceive(data); t.didFinish()
         }
         func webView(_ w: WKWebView, stop t: WKURLSchemeTask) {}
@@ -254,12 +254,14 @@ struct GuideView: NSViewRepresentable {
         w.load(URLRequest(url: URL(string: "cb://db/index")!))
     }
     static func page(_ t: GuidingText) -> String {
+        // Own writing has headings, lists and bold; it says so by its marks.
+        if !t.isHTML, t.body.range(of: "(^|\n)(#{1,3} |- )|\\*\\*", options: .regularExpression) != nil { return t.page }
         if !t.isHTML {
             func esc(_ s: String) -> String { s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;") }
             return "<style>:root{color-scheme:light dark}body{font:14px/1.6 -apple-system;margin:28px auto;max-width:640px;padding:0 24px;white-space:pre-wrap}</style><h2>\(esc(t.title))</h2>\(esc(t.body))"
         }
         // Script links become plain addresses that the app handles itself.
-        var out = "", rest = Substring(t.body)
+        var out = "", rest = Substring(t.page)
         while let r = rest.range(of: "javascript:CBLink(", options: .caseInsensitive) {
             out += rest[..<r.lowerBound]; rest = rest[r.upperBound...]
             let end = rest.firstIndex { "\"'>".contains($0) } ?? rest.endIndex

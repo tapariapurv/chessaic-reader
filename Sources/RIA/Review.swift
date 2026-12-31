@@ -29,7 +29,7 @@ struct Badge: View {
 func bookLength(_ start: Position, _ moves: [Move]) -> Int { Bundle.main.url(forResource: "book", withExtension: "bin").flatMap { try? OpeningBook($0) }?.length(moves, from: start) ?? 0 }
 
 /// A wide, solid button that gives a little under the pointer.
-private struct ChunkyStyle: ButtonStyle {
+struct ChunkyStyle: ButtonStyle {
     var main = false
     @Environment(\.isEnabled) private var on
     func makeBody(configuration c: Configuration) -> some View {
@@ -45,6 +45,7 @@ struct ReviewPanel: View {
     let session: Session
     @Environment(\.accessibilityReduceMotion) private var still
     @AppStorage("figurines") private var figurines = true
+    @AppStorage("voice") private var voice = false
     private static let order: [Review.Class] = [.brilliant, .great, .book, .best, .excellent, .good, .inaccuracy, .mistake, .miss, .blunder]
 
     var body: some View {
@@ -93,6 +94,7 @@ struct ReviewPanel: View {
             }
             HStack(spacing: 10) {
                 Menu { Button("1 second a move") { session.reviewGame(ms: 1000) }; Button("5 seconds a move") { session.reviewGame(ms: 5000) } } label: { Label("Look Deeper", systemImage: "scope") }.menuStyle(.button).buttonStyle(.borderless).fixedSize().help("Review again with more time for each move")
+                Button("Share", systemImage: "square.and.arrow.up") { Share.summary(session) }.buttonStyle(.borderless).fixedSize().help("Save this summary as an image")
                 Button("Start Review") { session.go(session.game.mainline[0]); show(moves: true) }.buttonStyle(ChunkyStyle(main: true))
             }.padding(.horizontal, 16).padding(.vertical, 10).frame(maxWidth: 552).frame(maxWidth: .infinity).background(Color.cbRibbon).overlay(alignment: .top) { Color.cbLine.frame(height: 1) }
         }
@@ -149,20 +151,35 @@ struct ReviewPanel: View {
                     Button("Previous Key Move", systemImage: "backward.fill") { session.seek(-1) { $0.kind.key } }.labelStyle(.iconOnly).buttonStyle(.borderless).help("Previous key move")
                     Text("Key Moves").font(.system(size: 12)).foregroundStyle(.secondary)
                     Button("Next Key Move", systemImage: "forward.fill") { session.seek(1) { $0.kind.key } }.labelStyle(.iconOnly).buttonStyle(.borderless).help("Next key move")
+                    Toggle("Spoken Coach", systemImage: voice ? "speaker.wave.2.fill" : "speaker.slash", isOn: $voice).toggleStyle(.button).labelStyle(.iconOnly).buttonStyle(.borderless).help("Hear the comments")
+                    Button("Share This Moment", systemImage: "square.and.arrow.up") { Share.moment(session) }.labelStyle(.iconOnly).buttonStyle(.borderless).disabled(i == nil).help("Save this moment as a GIF")
                 }
                 speech {
-                    if let i {
+                    if let f = session.finding {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(f.over ? (f.good == true ? "You found it" : "The best move") : "Find a better move").font(.system(size: 15, weight: .bold)).foregroundStyle(f.good == true ? Color.cbGreen : f.good == false ? .cbRed : .primary)
+                            Text(f.said).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
+                        }
+                    } else if let i {
                         let e = r.entries[i], san = session.game.position(at: session.game.nodes[session.node].parent).san(e.move)
                         VStack(alignment: .leading, spacing: 6) {
                             HStack(spacing: 8) {
                                 Badge(kind: e.kind, size: 24); Text(Coach.title(e.kind, san)).font(.system(size: 15, weight: .bold)).foregroundStyle(ink(e.kind)).fixedSize(horizontal: false, vertical: true); Spacer(minLength: 0)
                                 if let score { Text(score).fixedSize().font(.system(size: 13, weight: .bold).monospacedDigit()).padding(.horizontal, 8).padding(.vertical, 4).background(Color.cbPaper, in: .rect(cornerRadius: 7)) }
                             }
-                            Text(Coach.say(e, i, san)).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
+                            Text(words(r, i, san)).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
                         }
                     } else { Text(session.node == 0 ? "Ready when you are. Let’s go through it together." : "You’re trying your own idea. Press Next to go back to the game.").font(.system(size: 14)) }
                 }.frame(minHeight: 104, alignment: .top)
-                Button { next(last) } label: { Label(last ? "Finish" : "Next", systemImage: last ? "checkmark" : "arrow.right") }.buttonStyle(ChunkyStyle(main: true))
+                if let f = session.finding {
+                    HStack(spacing: 10) {
+                        if !f.over { Button("Show the Best Move") { session.showBest() }.buttonStyle(ChunkyStyle()).disabled(f.busy) }
+                        Button("Back to the Game") { session.backToGame() }.buttonStyle(ChunkyStyle(main: f.over))
+                    }
+                } else if hidden(r, i), let i {
+                    HStack(spacing: 10) { Button("Find a Better Move") { session.findBetter(i) }.buttonStyle(ChunkyStyle(main: true)); Button("Show the Best Move") { session.findBetter(i, show: true) }.buttonStyle(ChunkyStyle()) }
+                }
+                Button { next(last) } label: { Label(last ? "Finish" : "Next", systemImage: last ? "checkmark" : "arrow.right") }.buttonStyle(ChunkyStyle(main: session.finding == nil && !hidden(r, i))).disabled(session.finding != nil)
             }.padding(16).frame(maxWidth: 552).fixedSize(horizontal: false, vertical: true)
             MoveList(session: session, review: r, figurines: figurines, ink: ink)
             VStack(spacing: 6) {
@@ -174,7 +191,13 @@ struct ReviewPanel: View {
                 }.padding(.horizontal, 8).padding(.bottom, 8)
             }.frame(maxWidth: 552).frame(maxWidth: .infinity).background(Color.cbRibbon).overlay(alignment: .top) { Color.cbLine.frame(height: 1) }
         }.frame(maxWidth: .infinity)
+        .onChange(of: "\(session.node) \(session.finding?.said ?? "") \(voice)", initial: true) {
+            if !voice { Voice.stop() } else if let f = session.finding { Voice.say(f.said, f.said) } else if let i { let san = session.game.position(at: session.game.nodes[session.node].parent).san(r.entries[i].move); Voice.say("\(i)", Coach.title(r.entries[i].kind, san) + ". " + words(r, i, san)) }
+        }.onDisappear { Voice.stop() }
     }
+    /// The better move stays a secret until the reader has had a chance to find it.
+    private func hidden(_ r: Review, _ i: Int?) -> Bool { i.map { r.entries[$0].kind.slip && !session.found.contains($0) && session.judged.indices.contains($0) && !session.judged[$0].best.isEmpty } ?? false }
+    private func words(_ r: Review, _ i: Int, _ san: String) -> String { let t = Coach.say(r.entries[i], i, san); return hidden(r, i) ? Session.spoiler(t) : t }
     private func key(_ t: String, _ i: String, _ on: Bool, _ a: @escaping () -> Void) -> some View { Button(t, systemImage: i, action: a).labelStyle(.iconOnly).buttonStyle(ChunkyStyle()).disabled(!on).help(t) }
     private func next(_ last: Bool) {
         if last { return show(moves: false) }

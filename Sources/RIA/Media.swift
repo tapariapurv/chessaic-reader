@@ -150,6 +150,7 @@ extension Array {
     @ObservationIgnored var multi: Int? {      // how many moves to weigh in timed thinking
         didSet { if ready, !thinking, multi != oldValue { send("setoption name MultiPV value \(multi ?? 1)") } }
     }
+    @ObservationIgnored var depthLimit: Int?   // for opponents that do not look far
     @ObservationIgnored var depthOfLine = 14   // how many moves of a line to read
     private var reply: CheckedContinuation<(move: Move?, line: Line?), Never>?
     init(path: String? = nil, skill: Int? = nil, ms: Int? = nil) { own = path; self.skill = skill; time = ms }
@@ -206,7 +207,7 @@ extension Array {
         waiting = nil; position = p; lines = []
         if p.legalMoves().isEmpty { return }
         thinking = true
-        send("position fen \(p.fen)"); send(time.map { "go movetime \($0)" } ?? "go infinite")
+        send("position fen \(p.fen)"); send(depthLimit.map { "go depth \($0)" } ?? time.map { "go movetime \($0)" } ?? "go infinite")
     }
     private func send(_ s: String) {
         if let link { return link.send(s) }

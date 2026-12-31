@@ -8,8 +8,8 @@ struct BoardWindow: View {
     @State private var w = WindowState()
     @Environment(\.controlActiveState) private var active
     var body: some View {
-        BoardBody(w: w).frame(minWidth: 820, minHeight: 560).modifier(Chrome())
-            .onAppear { w.begin(request) }.onDisappear { _ = w.session.mayLeave(cancel: false); w.session.end() }
+        BoardBody(w: w).frame(minWidth: 820, minHeight: 560).modifier(Chrome(w: w))
+            .onAppear { w.begin(request); if request?.level != nil || request?.tour != nil || request?.review != nil { request?.level = nil; request?.tour = nil; request?.review = nil } }.onDisappear { _ = w.session.mayLeave(cancel: false); w.session.end() }
             .onChange(of: active) { if active == .key { Go.front = w } }
             .onChange(of: w.shown) { if let s = w.shown { request = s } else if request?.index != nil || request?.video != nil { request = BoardRequest(new: UUID()) } }
             .focusedSceneValue(\.window, w)
@@ -38,10 +38,11 @@ private struct BoardBody: View {
     }
     var body: some View {
         VStack(spacing: 0) {
-            Ribbon(title: title, tabs: ["Home", "Analysis", "Board", "Training", "View"], tab: $w.ribbon, folded: $w.folded) {
+            Ribbon(title: title, tabs: ["Home", "Analysis", "Board", "Training", "View"], tab: $w.ribbon, folded: $w.folded, board: w) {
                 Quick(Act("Database Window", "cylinder.split.1x2") { Go.database() }); Quick(Act("Save", "square.and.arrow.down", on: s.hasContent) { s.save() })
                 Quick(Act("Undo", "arrow.uturn.backward", on: s.canUndo) { s.undoEdit() }); Quick(Act("Redo", "arrow.uturn.forward", on: s.canRedo) { s.redoEdit() })
             } file: {
+                Button("Welcome Tour") { Tour.start() }; Divider()
                 Button("New Game") { w.new() }; Button("Open Database…") { choose(install: false) }; Button("Save") { s.save() }; Button("Game Data…") { w.dialog = .header }; Divider()
                 Button("Export PGN…") { savePanel(PGN.write(s.game), name: gameTitle(s.game.header) + ".pgn") }; Button("Export Web Page…") { w.exportHTML() }; Button("Send by E-mail…") { email([s.game], gameTitle(s.game.header)) }; Divider()
                 Button("Print Game…") { w.printGame() }; Button("Print Diagram…") { w.printBoard() }; Divider(); SettingsLink { Text("Options…") }
@@ -81,7 +82,7 @@ private struct BoardBody: View {
             Small(Act("Undo", "arrow.uturn.backward", on: s.canUndo) { s.undoEdit() }, Act("Redo", "arrow.uturn.forward", on: s.canRedo) { s.redoEdit() }, Act("Game Data", "pencil.and.list.clipboard") { w.dialog = .header })
         }
         Group_("Engines") {
-            Big(Act("Default Kibitzer", "cpu.fill", lit: !s.kibitzers.isEmpty) { s.toggleKibitzer() }); BigMenu(title: "Add Kibitzer", icon: "plus.circle.fill", tint: .cbGreen) {
+            Big(Act("Default Kibitzer", "cpu.fill", lit: !s.kibitzers.isEmpty) { s.toggleKibitzer() }).tour("Default Kibitzer"); BigMenu(title: "Add Kibitzer", icon: "plus.circle.fill", tint: .cbGreen) {
                 Button("Default Engine") { s.addKibitzer() }
                 ForEach(EngineStore.shared.installed, id: \.path) { e in Button(e.name) { s.addKibitzer(e.path) } }
                 Divider(); Button("Get Engines…") { w.dialog = .engines }
@@ -101,7 +102,7 @@ private struct BoardBody: View {
                 Big(Act("Stop", "stop.fill", .cbRed, lit: true) { s.stopAnalysis() })
                 VStack(alignment: .leading) { Text("Analysing the game").font(.system(size: 11)); ProgressView(value: p).frame(width: 130) }.padding(8)
             } else {
-                Big(Act("Game Review", "checkmark.seal.fill", .cbGreen) { s.reviewGame() })
+                Big(Act("Game Review", "checkmark.seal.fill", .cbGreen) { s.reviewGame() }).tour("Game Review")
                 BigMenu(title: "Full Analysis", icon: "chart.xyaxis.line", tint: .cbRed) { Button("Quick, ¼ second a move") { s.analyseGame(ms: 250) }; Button("Normal, 1 second a move") { s.analyseGame(ms: 1000) }; Button("Deep, 5 seconds a move") { s.analyseGame(ms: 5000) } }
             }
             Switches { Toggle("Evaluation Graph", isOn: $s.graph); Toggle("Evaluation Bar", isOn: $s.bar); Toggle("Best Move Arrows", isOn: $s.hints).help("Blue: the best move now. Orange: the other side’s best answer.") }
@@ -147,6 +148,10 @@ private struct BoardBody: View {
         Group_("Position") { Big(Act("Position Setup", "square.and.pencil", .cbGreen) { w.dialog = .setup }); Big(Act("Print Diagram", "printer.fill", .cbGrey) { w.printBoard() }) }
     }
     @ViewBuilder private var training: some View {
+        Group_("Practice") {
+            BigMenu(title: "Practice Opponents", icon: "person.2.fill", tint: .cbGreen) { ForEach(strengths, id: \.rating) { l in Button("Around \(l.rating)") { if s.mayLeave() { s.playLevel(l.rating) } } } }
+            Big(Act("Endgame Practice", "target", .cbRed, lit: w.tab == "Endgames") { w.tab = "Endgames" }); Big(Act("My Puzzles", "puzzlepiece.fill", .cbGold) { Go.report(.puzzles) })
+        }
         Group_("Training") { Switches { Toggle("Enable Training", isOn: $s.training); Toggle("Calculation Training", isOn: Binding { s.frozen != nil } set: { s.frozen = $0 ? s.position : nil }) } }
         Group_("Question") {
             Big(Act("Hint", "lightbulb.fill", .cbGold, on: s.quiz != nil) { s.hint() }); Big(Act("Show Solution", "key.fill", .cbGreen, on: s.quiz != nil) { s.reveal() }); Big(Act("Show Next Move", "chevron.right.square.fill") { s.forward() })
@@ -176,7 +181,7 @@ private struct BoardBody: View {
             Wood.table
             if w.three { Board3D(session: s).overlay(alignment: .leading) { if s.bar, let e = s.meter { EvalBar(session: s, engine: e).padding(.leading, 10).padding(.vertical, 44) } } } else { BoardView(session: s).aspectRatio(1, contentMode: .fit).overlay(alignment: .leading) { if s.bar, let e = s.meter { EvalBar(session: s, engine: e).offset(x: -28) } }.padding(.leading, s.meter == nil ? 0 : 28).padding([.horizontal, .top], 10).padding(.bottom, 44) }
             if s.choosing != nil { promotion }
-        }
+        }.tour("Board")
         .overlay(alignment: .bottom) {
             HStack(spacing: 2) {
                 Quick(Act("Game Start", "backward.end.fill", on: s.node > 0) { s.toStart() }); Quick(Act("Back", "chevron.left", on: s.node > 0) { s.back() })
@@ -197,11 +202,12 @@ private struct BoardBody: View {
         if let v = s.video { Split(across: false, at: $w.videoAt) { VideoPane(video: v) { s.closeVideo() }.pane().padding(.bottom, 2) } b: { lower.padding(.top, 2) } } else { lower }
     }
     @ViewBuilder private var lower: some View {
-        if s.kibitzers.isEmpty { notation.pane() }
-        else { Split(across: false, at: $w.kibitzerAt) { notation.pane().padding(.bottom, 2) } b: { VStack(spacing: 4) { ForEach(s.kibitzers, id: \.key) { KibitzerPane(session: s, engine: $0).pane() } }.padding(.top, 2) } }
+        if s.kibitzers.isEmpty { notation.pane().tour("Moves") }
+        else { Split(across: false, at: $w.kibitzerAt) { notation.pane().tour("Moves").padding(.bottom, 2) } b: { VStack(spacing: 4) { ForEach(s.kibitzers, id: \.key) { KibitzerPane(session: s, engine: $0).pane() } }.padding(.top, 2) } }
     }
     private var notation: some View {
         VStack(spacing: 0) {
+            MatchBar(session: s)
             TabRow(tabs: WindowState.tabs, tab: $w.tab)
             switch w.tab {
             case "Openings Book": BookPanel(session: s)
@@ -210,6 +216,7 @@ private struct BoardBody: View {
             case "Review": ReviewPanel(session: s)
             case "Plans": PlansPanel(session: s)
             case "Monte Carlo": MonteCarloPanel(session: s)
+            case "Endgames": EndgamePanel(session: s)
             case "Table": heading; Sheet(s: s, written: false)
             case "Score sheet": heading; Sheet(s: s, written: true)
             default:

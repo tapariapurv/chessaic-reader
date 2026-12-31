@@ -25,6 +25,10 @@
    "to": "book.bin"
   },
   {
+   "from": "../../Resources/repertoires.pgn",
+   "to": "repertoires.pgn"
+  },
+  {
    "from": "../../Resources/syzygy.tsv",
    "to": "syzygy.tsv"
   },
@@ -68,5 +72,15 @@
   "perMachine": false,
   "artifactName": "ChessAic-Reader-${version}-Setup.exe",
   "deleteAppDataOnUninstall": false
+ },
+ "appx": {
+  "applicationId": "ChessAicReader",
+  "identityName": "ChessAic.Test",
+  "publisher": "CN=ChessAic Test",
+  "publisherDisplayName": "ChessAic",
+  "displayName": "ChessAic Reader",
+  "backgroundColor": "transparent",
+  "minVersion": "10.0.17763.0",
+  "maxVersionTested": "10.0.26100.0"
  }
 }

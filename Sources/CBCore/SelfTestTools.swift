@@ -199,6 +199,26 @@ public func selfTestTools() throws -> [String] {
         ok(try GamesFile(to).count == n, "games file cut off"); _ = try GamesWriter(to)
         ok(try Data(contentsOf: to).count == whole.count, "games file mended")
     } catch { ok(false, "games file: \(error)") }
+    do {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("chessaic-build"); try? FileManager.default.removeItem(at: dir); try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(at: dir) }
+        func t(_ w: String, _ y: Int, _ m: String) -> String { "[Event \"E\"]\n[Date \"\(y).??.??\"]\n[White \"\(w)\"]\n[Black \"O'Kelly, A\"]\n[Result \"1-0\"]\n\n\(m) 1-0\n\n" }
+        let e4 = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7", src = dir.appendingPathComponent("s.pgn"), to = dir.appendingPathComponent("b.pgn")
+        try Data((t("Tal, M", 1960, e4) + t("Tal, M", 1960, e4) + t("Old, X", 1900, e4) + t("Fischer, R", 1970, "1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 5. e3")).utf8).write(to: src)
+        var r = Recipe(); r.title = "My {Book}"; r.about = "# Hi\n**A** & b\n\n- one"; r.sources = [src]; r.query.yearFrom = 1950; r.order = "date"
+        ok(try build(r, to: to) == 2, "build count"); let db = try PGNDatabase(to), x = try db.text(0)
+        ok(db.count == 3 && db.header(0).isText && !db.header(1).isText && x.title == "My {Book}" && x.isHTML && x.body.contains("<h2>Hi</h2>") && x.body.contains("<b>A</b> &amp; b") && x.body.contains("<li>one</li>"), "build text")
+        let at = x.body.components(separatedBy: "cblink:").dropFirst().compactMap { $0.components(separatedBy: "\"")[0].removingPercentEncoding }.map { linkedGame(db, $0.components(separatedBy: ",")) }
+        ok(at == [1, 2], "build links \(at)")
+        let pair = PGNDatabase(Data(["1", "2"].map { "[Event \"M\"]\n[Round \"\($0)\"]\n[White \"Main, a, b\"]\n[Black \"T\"]\n\n1. e4 *\n\n" }.joined().utf8))
+        ok(linkedGame(pair, ["tag_game", "Main", "a  b", "T", "", "M", "2", "0"]) == 1, "link by round")
+        try Data([137, 80]).write(to: dir.appendingPathComponent("p.png")); try Data("<title>Own</title><img src=\"p.png\"><img src=\"../p.png\">".utf8).write(to: dir.appendingPathComponent("o.html"))
+        let own = try GuidingText(file: dir.appendingPathComponent("o.html")); ok(own.title == "Own" && own.body.contains("data:image/png;base64,iVA=") && own.body.contains("../p.png"), "own page")
+        try db.save(own, at: nil); try db.save(GuidingText(title: "Plain", body: "öne\n}", isHTML: false), at: 0)
+        ok(try db.count == 4 && db.text(3).body == own.body && db.text(0).body == "öne\n}" && !db.text(0).isHTML && db.game(1).mainline.count == 10, "texts saved")
+        let disc = dir.appendingPathComponent("disc"); try writeDisc(db, name: "A: B", to: disc)
+        let a = try PGNDatabase(disc.appendingPathComponent("A  B.pgn")), b = try PGNDatabase(disc.appendingPathComponent("For ChessBase/A  B.pgn"))
+        ok(try a.count == 4 && a.text(3).body == own.body && b.count == 2 && !b.header(0).isText && FileManager.default.fileExists(atPath: disc.appendingPathComponent("Texts/02 Own.html").path), "disc")
+    } catch { ok(false, "build: \(error)") }
     if let d = ProcessInfo.processInfo.environment["RIA_SYZYGY"] {
         ok(Tablebase.open(d) >= 4, "tables open")
         for (fen, r) in [("8/8/8/4k3/8/8/4P3/4K3 w - - 0 1", 0), ("8/8/8/8/4k3/8/4P3/4K3 b - - 0 1", 0), ("4k3/8/4K3/4P3/8/8/8/8 w - - 0 1", 1), ("4k3/8/4K3/4P3/8/8/8/8 b - - 0 1", -1), ("8/8/8/8/8/2k5/1q6/K7 w - - 0 1", -9), ("8/8/8/2k5/3Pp3/8/8/4K3 b - d3 0 1", 0)] {

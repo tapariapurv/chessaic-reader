@@ -4,7 +4,7 @@ import SwiftUI
 
 /// What a report window shows.
 enum ReportRequest: Codable, Hashable {
-    case opening(db: URL, fen: String, filter: ReferenceFilter), player(db: URL, name: String, id: Int? = nil), players, duplicates(db: URL), names(db: URL), repertoire(black: Bool)
+    case opening(db: URL, fen: String, filter: ReferenceFilter), player(db: URL, name: String, id: Int? = nil), players, duplicates(db: URL), names(db: URL), repertoire(black: Bool), puzzles, progress, ready
 }
 
 struct ReportWindow: View {
@@ -17,6 +17,9 @@ struct ReportWindow: View {
             case .players: EncyclopediaView()
             case .duplicates(let u): with(u) { DuplicatesView(model: $0) }
             case .repertoire(let b): RepertoireView(black: b)
+            case .puzzles: PuzzlesView()
+            case .progress: ProgressPage()
+            case .ready: ReadyPage()
             case .names(let u): with(u) { NamesView(model: $0) }
             }
         }.frame(minWidth: 780, minHeight: 520).modifier(Chrome())

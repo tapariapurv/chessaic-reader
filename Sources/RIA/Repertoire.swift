@@ -131,13 +131,14 @@ struct RepertoireView: View {
         VStack(spacing: 0) {
             ReportHeader(title: name, detail: chapters.isEmpty ? "Your own opening lines" : "\(chapters.count) opening\(chapters.count == 1 ? "" : "s"), \(cards.count) positions to know") {
                 Picker("Side", selection: $black) { Text("White").tag(false); Text("Black").tag(true) }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                Button("Ready-Made…", systemImage: "books.vertical") { Go.report(.ready) }
                 Button("Print…", systemImage: "printer") { printGames((chapter.map { [$0] } ?? chapters).map(\.game), title: name) }.disabled(chapters.isEmpty)
             }
             Divider()
             if chapters.isEmpty {
                 ContentUnavailableView { Label("No Lines Yet", systemImage: "book.pages") } description: {
                     Text("Play your line on a board and choose Repertoire › Add Line in the Analysis tab, or pick games in a database and add their openings with a right click.")
-                } actions: { Button("New Board") { Go.new() }.buttonStyle(.borderedProminent) }.frame(maxHeight: .infinity)
+                } actions: { Button("Ready-Made Repertoires") { Go.report(.ready) }; Button("New Board") { Go.new() }.buttonStyle(.borderedProminent) }.frame(maxHeight: .infinity)
             } else {
                 HStack(spacing: 0) {
                     list.frame(width: 270); Divider()

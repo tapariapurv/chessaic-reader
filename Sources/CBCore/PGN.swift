@@ -50,15 +50,27 @@ public final class PGNDatabase: Database {
     }
 
     /// Replaces game i, or appends when i is nil.
-    public func save(_ g: Game, at i: Int?) throws {
+    public func save(_ g: Game, at i: Int?) throws { try put(PGN.write(g) + "\n", at: i) }
+    /// Own texts are entries without moves: a tag names the kind, a comment holds the text.
+    public func save(_ t: GuidingText, at i: Int?) throws { try put(Self.entry(t), at: i) }
+    static func entry(_ t: GuidingText) -> String {
+        var g = Game(); g.header.white = t.title; g.header.extra = [("ChessAicText", t.isHTML ? "html" : "text")]
+        return PGN.write(g).components(separatedBy: "\n\n")[0] + "\n\n{\(Data(t.body.utf8).base64EncodedString())} *\n\n"
+    }
+    public func text(_ i: Int) throws -> GuidingText {
+        let r = raw(i), (h, _, p) = PGN.tags(r); var a = p; while a < r.count, r.u8(a) != 123 { a += 1 }; var e = a; while e < r.count, r.u8(e) != 125 { e += 1 }
+        guard h.isText, a < e, let d = Data(base64Encoded: r.slice(a + 1, e - a - 1).data) else { throw CBError("This entry is not a text.") }
+        return GuidingText(title: h.white, body: String(decoding: d, as: UTF8.self), isHTML: h.extra.contains { $0 == ("ChessAicText", "html") })
+    }
+    private func put(_ s: String, at i: Int?) throws {
         var d = Data()
         if let i {
-            d += b.slice(0, offsets[i]).data; d += Data((PGN.write(g) + "\n").utf8)
+            d += b.slice(0, offsets[i]).data; d += Data(s.utf8)
             if i + 1 < count { d += b.from(offsets[i + 1]).data }
         } else {
             d += b.data
             if !d.isEmpty { d += Data("\n".utf8) }
-            d += Data((PGN.write(g) + "\n").utf8)
+            d += Data(s.utf8)
         }
         try d.writeSafely(to: url)
         b = try Bytes(file: url); index()
@@ -150,6 +162,7 @@ public enum PGN {
             case "PlyCount": h.moves = ((Int(v) ?? 0) + 1) / 2
             case "FEN": fen = v
             case "SetUp": break
+            case "ChessAicText": h.isText = true; h.extra.append((k, v))
             default: h.extra.append((k, v))
             }
         }

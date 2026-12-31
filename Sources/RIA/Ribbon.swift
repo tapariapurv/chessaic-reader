@@ -85,6 +85,8 @@ struct Ribbon<Q: View, F: View, C: View>: View {
     let title: String, tabs: [String]
     @Binding var tab: String
     @Binding var folded: Bool
+    var board: WindowState? = nil
+    @AppStorage("simple") private var simple = false
     @ViewBuilder var quick: Q
     @ViewBuilder var file: F
     @ViewBuilder var content: C
@@ -97,19 +99,21 @@ struct Ribbon<Q: View, F: View, C: View>: View {
                 Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(active ? .primary : .secondary).lineLimit(1).truncationMode(.middle).padding(.horizontal, 230)
                 HStack(spacing: 2) { Spacer(); HStack(spacing: 0) { quick }.padding(.horizontal, 4).frame(height: 28).glassEffect(.regular, in: .capsule) }.padding(.trailing, 12)
             }.frame(height: 46).frame(maxWidth: .infinity).contentShape(.rect).gesture(WindowDragGesture()).navigationTitle(title)
-            HStack(spacing: 2) {
-                Menu { file } label: { Text("File").font(.system(size: 13)).padding(.horizontal, 11).frame(height: 26).contentShape(.rect) }.menuStyle(.button).buttonStyle(RibbonStyle(lit: false)).menuIndicator(.hidden).fixedSize()
+            if simple { SimpleBar(board: board) } else { HStack(spacing: 2) {
+                Menu { file } label: { Text("File").font(.system(size: 13)).padding(.horizontal, 11).frame(height: 26).contentShape(.rect) }.menuStyle(.button).buttonStyle(RibbonStyle(lit: false)).menuIndicator(.hidden).fixedSize().tour("File")
                 ForEach(tabs, id: \.self) { t in
                     let on = t == tab && !folded
                     Button { if t == tab { withAnimation(still ? nil : .snappy(duration: 0.22, extraBounce: 0)) { folded.toggle() } } else { withAnimation(still ? nil : .snappy(duration: 0.16, extraBounce: 0)) { tab = t; folded = false } } } label: {
                         Text(t).font(.system(size: 13, weight: on ? .semibold : .regular)).foregroundStyle(on ? Color.accentColor : .primary).padding(.horizontal, 11).frame(height: 26)
                             .overlay(alignment: .bottom) { if on { Capsule().fill(Color.accentColor).frame(height: 2.5).padding(.horizontal, 11).matchedGeometryEffect(id: "line", in: line) } }.contentShape(.rect)
-                    }.buttonStyle(RibbonStyle(lit: false)).accessibilityAddTraits(on ? .isSelected : []).help(t == tab ? "Click to fold or unfold the ribbon" : t)
+                    }.buttonStyle(RibbonStyle(lit: false)).accessibilityAddTraits(on ? .isSelected : []).help(t == tab ? "Click to fold or unfold the ribbon" : t).tour(t)
                 }
-                Spacer()
+                Spacer(minLength: 8)
+                SearchPill()
+                Button { simple = true } label: { Text("Simple").font(.system(size: 13)).padding(.horizontal, 9).frame(height: 26).contentShape(.rect) }.buttonStyle(RibbonStyle(lit: false)).fixedSize().help("Only Play, Review, Openings and My Games").tour("Simple")
                 HelpButton()
-            }.padding(.horizontal, 10).padding(.bottom, 6)
-            if !folded {
+            }.padding(.horizontal, 10).padding(.bottom, 6) }
+            if !folded && !simple {
                 ScrollView(.horizontal) { HStack(spacing: 0) { content }.transaction { $0.animation = nil } }.scrollIndicators(.never).frame(height: 94).frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.cbRibbon, in: .rect(cornerRadius: 14)).clipShape(.rect(cornerRadius: 14)).overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.cbLine) }
                     .padding(.horizontal, 8).padding(.bottom, 8).transition(.move(edge: .top).combined(with: .opacity))

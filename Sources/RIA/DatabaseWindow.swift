@@ -61,9 +61,7 @@ struct DatabaseWindow: View {
     @State private var split = 0.42
     @State private var page = 0.62
     @State private var preview = Session()
-    @State private var online = false
-    @State private var cloud = false
-    @State private var games = false
+    @AppStorage("simple") private var simple = false
     @AppStorage("icons") private var icons = "Big Icons"
     @AppStorage("listSize") private var size = 13.0
     @AppStorage("appearance") private var appearance = ""
@@ -78,27 +76,29 @@ struct DatabaseWindow: View {
             Ribbon(title: "Database", tabs: ["Home", "View"], tab: $tab, folded: $folded) {
                 Quick(Act("Open Database", "folder") { choose(install: false) }); Quick(Act("New Game", "plus.square") { Go.new() }); Quick(Act("Load Last Game", "clock.arrow.circlepath") { Go.last() })
             } file: {
-                Button("New Database…") { library.newDatabase() }; Button("Open…") { choose(install: false) }; Button("Install DVD or Download…") { choose(install: true) }
+                Button("Welcome Tour") { Tour.start() }; Divider()
+                Button("New Database…") { library.newDatabase() }; Button("Database Builder…") { library.sheet = .build }; Button("Open…") { choose(install: false) }; Button("Install DVD or Download…") { choose(install: true) }
                 Divider(); SettingsLink { Text("Options…") }
             } content: { if tab == "Home" { home } else { view } }
             HStack(spacing: 8) {
+                if simple { SimpleHome() } else {
                 if folders { tree.frame(width: 220).pane() }
-                Split(across: false, at: $split) { shelf.pane().padding(.bottom, 2) } b: { list.pane().padding(.top, 2) }
+                Split(across: false, at: $split) { shelf.pane().padding(.bottom, 2) } b: { list.pane().padding(.top, 2) }.tour("Library")
+                }
             }.padding(.horizontal, 8)
             StatusBar { Text(picked?.path ?? path?.path ?? "My Databases"); Spacer(); if let m = model { Text("\(m.db.count.formatted()) Games") } }
         }
         .frame(minWidth: 760, minHeight: 480)
         .overlay(alignment: .bottom) { if let j = library.job { card(j).padding(28).transition(still ? .opacity : .move(edge: .bottom).combined(with: .opacity)) } }
         .animation(.snappy(duration: 0.28, extraBounce: 0), value: library.job == nil)
-        .modifier(Chrome())
+        .modifier(Chrome(home: true))
+        .onReceive(NotificationCenter.default.publisher(for: .init("tour"))) { _ in tab = "Home"; folded = false }
         .alert("Password for “\(library.passwordFor?.lastPathComponent ?? "")”", isPresented: Binding { library.passwordFor != nil } set: { if !$0 { library.passwordFor = nil } }) {
             SecureField("Password", text: $password)
             Button("Unlock") { [u = library.passwordFor, password] in self.password = ""; if let u { library.install([u], password: password) } }
             Button("Cancel", role: .cancel) { password = "" }
         }
-        .sheet(isPresented: $online) { OnlineGamesSheet() }
-        .sheet(isPresented: $cloud) { CloudSheet() }
-        .sheet(isPresented: $games) { OnlineDatabaseSheet() }
+        .sheet(item: Bindable(library).sheet) { s in switch s { case .online: OnlineGamesSheet(); case .cloud: CloudSheet(); case .games: OnlineDatabaseSheet(); case .build: BuilderSheet() } }
         .onAppear { fill(); if picked == nil { picked = files.first { Covers.image($0) != nil } ?? files.first } }
         .onChange(of: place) { fill(); picked = nil }
         .onChange(of: library.databases) { fill() }
@@ -115,13 +115,18 @@ struct DatabaseWindow: View {
     @ViewBuilder private var home: some View {
         Group_("Database") {
             Big(Act("Open", "folder.fill", .cbGold) { choose(install: false) })
-            Big(Act("New Database", "plus.square.fill", .cbGreen) { library.newDatabase() }); Big(Act("Online Database", "globe.europe.africa.fill", .cbGreen) { games = true }); Big(Act("Online Games", "globe") { online = true }); Big(Act("Player Encyclopedia", "person.text.rectangle.fill") { Go.report(.players) }); Big(Act("Share Between Computers", "arrow.triangle.2.circlepath.icloud.fill") { cloud = true })
+            Big(Act("New Database", "plus.square.fill", .cbGreen) { library.newDatabase() }); Big(Act("Database Builder", "hammer.fill", .cbGold) { library.sheet = .build }); Big(Act("Online Database", "globe.europe.africa.fill", .cbGreen) { library.sheet = .games }); Big(Act("Online Games", "globe") { library.sheet = .online }).tour("Online Games"); Big(Act("Player Encyclopedia", "person.text.rectangle.fill") { Go.report(.players) }); Big(Act("Share Between Computers", "arrow.triangle.2.circlepath.icloud.fill") { library.sheet = .cloud })
             Big(Act("Purchased Data", "bag.fill") { library.refresh(); place = .purchased; library.addFromWhisky() })
             Big(Act("Show Contents of DVD", "opticaldisc.fill", .cbGrey) { place = .folder(URL(fileURLWithPath: "/Volumes")) })
             Big(Act("Go Up One Level", "arrow.up.square.fill", .cbGreen, on: path != nil && path!.path != "/") { up() })
             Big(Act("Install", "square.and.arrow.down.fill", .cbGreen) { choose(install: true) })
         }
-        Group_("Board") { Big(Act("My Games", "star.fill", .cbGold) { Go.list(Library.myGames) }); Big(Act("Board", "checkerboard.rectangle", .cbRed) { if let c = chosen, c.db == picked { Go.board(c.db, c.game) } else { Go.new() } }); Big(Act("Repertoire", "book.pages.fill", .cbGreen) { Go.report(.repertoire(black: false)) }) }
+        Group_("Board") { Big(Act("My Games", "star.fill", .cbGold) { Go.list(Library.myGames) }); Big(Act("Board", "checkerboard.rectangle", .cbRed) { if let c = chosen, c.db == picked { Go.board(c.db, c.game) } else { Go.new() } }); Big(Act("Repertoire", "book.pages.fill", .cbGreen) { Go.report(.repertoire(black: false)) }).tour("Repertoire"); Big(Act("Ready-Made Repertoires", "books.vertical.fill", .cbGold) { Go.report(.ready) }) }
+        Group_("Improve") {
+            Big(Act("My Puzzles", "puzzlepiece.fill", .cbGold) { Go.report(.puzzles) }).tour("My Puzzles"); Big(Act("My Progress", "chart.line.uptrend.xyaxis", .cbGreen) { Go.report(.progress) })
+            Big(Act("Endgame Practice", "target", .cbRed) { Go.board(BoardRequest(new: UUID(), panel: "Endgames")) })
+            BigMenu(title: "Practice Opponents", icon: "person.2.fill", tint: .cbGreen) { ForEach(strengths, id: \.rating) { l in Button("Around \(l.rating)") { Go.board(BoardRequest(new: UUID(), level: l.rating)) } } }
+        }
         Group_("Database") {
             Small(Act("Open Games List", "list.bullet.rectangle", on: model != nil) { if let u = picked { Go.list(u) } },
                   Act("Show in Finder", "magnifyingglass", on: picked != nil) { if let u = picked { NSWorkspace.shared.activateFileViewerSelecting([u]) } },
@@ -280,6 +285,8 @@ private struct ListBody: View {
     @State private var preview = Session()
     @State private var start: String?
     @State private var jump: Int?
+    @State private var draft: TextDraft?
+    private var textAt: Int? { l.picked.first.flatMap { l.model.db.header($0).isText ? $0 : nil } }
     @AppStorage("listSize") private var size = 13.0
     @AppStorage("listBoard") private var quick = false
     private var tabs: [String] { ["Text", "Games", "Players", "Tournaments", "Annotator", "Sources", "Teams", "Openings", "Themes", "Endgames"] + (l.model.videos.isEmpty ? [] : ["Videos"]) }
@@ -307,6 +314,11 @@ private struct ListBody: View {
                 Group_("Tournaments") {
                     Small(Act("Cross Table", "tablecells", .cbGreen, on: event != nil) { start = event; tab = "Tournaments" }, Act("Next Tournament", "arrow.down.to.line", on: tab == "Games" && event != nil) { next() })
                 }
+                Group_("Make") {
+                    BigMenu(title: "Add Text or Video", icon: "doc.badge.plus", tint: .cbGreen) { Button("Write a Text…") { draft = TextDraft() }; Button("Add Text or Web Pages…") { l.model.addPages() }; Button("Add Videos…") { l.model.addFilms() } }.disabled(!l.model.writable)
+                    Big(Act("Edit Text", "square.and.pencil", .cbGold, on: l.model.writable && textAt != nil) { if let i = textAt, let t = try? l.model.db.text(i) { draft = TextDraft(at: i, text: t) } })
+                    BigMenu(title: "Create DVD", icon: "opticaldisc.fill", tint: .cbRed) { Button("Disc Image to Burn or Share…") { Library.shared.disc(l.model, image: true) }; Button("Folder…") { Library.shared.disc(l.model, image: false) } }
+                }
                 Group_("Reports") {
                     Big(Act("Player Report", "person.text.rectangle", .cbGreen, on: person != nil) { if let person { Go.report(.player(db: l.model.id, name: person)) } })
                     Small(Act("Merge Games", "arrow.triangle.merge", on: l.picked.count > 1) { l.merge() }, Act("Duplicates", "square.on.square.dashed") { Go.report(.duplicates(db: l.model.id)) }, Act("Correct Names", "character.cursor.ibeam") { Go.report(.names(db: l.model.id)) })
@@ -326,9 +338,10 @@ private struct ListBody: View {
                 default: IndexPane(kind: tab, main: l.model, start: start, size: size).id(tab + (start ?? ""))
                 }
             }.pane().padding(.horizontal, 8)
-            StatusBar { Text("\(l.model.id.path) = \(count)"); if l.model.busy { ProgressView().controlSize(.mini) }; Spacer(); if !l.picked.isEmpty { Text("\(l.picked.count) selected") } }
+            StatusBar { Text("\(l.model.id.path) = \(count)"); if l.model.busy { ProgressView().controlSize(.mini) }; if let j = Library.shared.job { ProgressView(value: j.fraction ?? 0).frame(width: 90); Text(j.title) }; Spacer(); if !l.picked.isEmpty { Text("\(l.picked.count) selected") } }
         }
         .focusedSceneValue(\.list, l)
+        .sheet(item: $draft) { DraftSheet(model: l.model, draft: $0) }
         .sheet(isPresented: $l.search) { SearchSheet(model: l.model, board: Go.front?.session.position ?? .start) }
         .onAppear { if tab.isEmpty { tab = l.model.query.only == 1 ? "Text" : "Games" } }
         .onChange(of: tab) { if tab == "Text" { l.model.query = { var q = Query(); q.only = 1; return q }() } else if l.model.query.only != 2 { l.model.query.only = 2 }; l.picked = [] }

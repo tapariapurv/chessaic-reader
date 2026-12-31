@@ -25,15 +25,15 @@ function toast(s) { $('.toast')?.remove(); const t = h('div.toast', { role: 'sta
 let ribbonState = {}
 /** tabs: {Home: () => [[title, items]]}. item: {t text, i icon, c colour, f action, on enabled, lit, big, m menu} */
 function chrome(title, quick, file, tabs) {
-  const app = $('#app'), head = $('#head') || app.insertBefore(h('div', { id: 'head' }), app.firstChild), s = ribbonState; s.args = [title, quick, file, tabs]; s.tab = tabs[s.tab] ? s.tab : Object.keys(tabs)[0]
+  const app = $('#app'), head = $('#head') || app.insertBefore(h('div', { id: 'head' }), app.firstChild), s = ribbonState; s.args = [title, quick, file, tabs]; const simple = s.simple = !!pref('simple', false); s.tab = tabs[s.tab] ? s.tab : Object.keys(tabs)[0]
   const at = $('.ribbon', head)?.scrollLeft || 0
   const act = q => q.m ? e => { const r = e.currentTarget.getBoundingClientRect(); menu(r.left, r.bottom + 2, typeof q.m === 'function' ? q.m() : q.m) } : () => attempt(q.f)
   const button = q => h(q.big ? 'button.rb' : 'button.rs', { onclick: act(q), disabled: q.on === false, className: (q.big ? 'rb' : 'rs') + (q.lit ? ' on' : ''), title: q.tip || q.t }, icon(q.i, q.on === false ? null : HUE[q.c || 'b']), h('span', q.t + (q.m ? ' ▾' : '')))
   const group = ([t, l]) => { const o = []; for (const q of l) { if (q.big) o.push(button(q)); else { let s = o.at(-1); if (!s || s.className !== 'stack' || s.children.length === 3) o.push(s = h('div.stack')); s.append(button(q)) } } return h('div.grp', h('div', o), h('small', t)) }
   head.replaceChildren(h('div.title', h('div.quick', quick.map(q => h('button', { title: q.t, 'aria-label': q.t, disabled: q.on === false, onclick: () => attempt(q.f) }, icon(q.i)))), h('span', title)),
-    h('div.tabs', { role: 'tablist' }, h('button', { onclick: e => { const r = e.currentTarget.getBoundingClientRect(); menu(r.left, r.bottom + 2, file()) } }, 'File'), Object.keys(tabs).map(t => h('button', { role: 'tab', className: t === s.tab && !s.fold ? 'on' : '', onclick: () => { if (t === s.tab) s.fold = !s.fold; else { s.tab = t; s.fold = false } rechrome() } }, t))),
-    h(s.fold ? 'div.ribbon.fold' : 'div.ribbon', tabs[s.tab]().map(group)))
-  $('.ribbon', head).scrollLeft = at; document.title = title
+    ...simple ? [simpleBar()] : [h('div.tabs', { role: 'tablist' }, h('button', { onclick: e => { const r = e.currentTarget.getBoundingClientRect(); menu(r.left, r.bottom + 2, file()) } }, 'File'), Object.keys(tabs).map(t => h('button', { role: 'tab', className: t === s.tab && !s.fold ? 'on' : '', onclick: () => { if (t === s.tab) s.fold = !s.fold; else { s.tab = t; s.fold = false } rechrome() } }, t)), h('span.grow'), omni(), h('button', { title: 'Show only the four main things', onclick: () => setSimple(true) }, 'Simple')),
+    h(s.fold ? 'div.ribbon.fold' : 'div.ribbon', tabs[s.tab]().map(group))])
+  if (!simple) $('.ribbon', head).scrollLeft = at; document.title = title
 }
 const rechrome = title => { if (title != null) ribbonState.args[0] = title; chrome(...ribbonState.args) }
 

@@ -10,7 +10,7 @@ if [[ ! -f Resources/Assets.car || -n "$(find Icon -newer Resources/Assets.car)"
     --app-icon AppIcon --output-partial-info-plist .build/icon.plist >/dev/null
 fi
 cp .build/release/RIA "$stage/Contents/MacOS/"
-cp Resources/Assets.car Resources/AppIcon.icns Resources/openings.tsv Resources/book.bin Resources/syzygy.tsv THIRD_PARTY_NOTICES.md "$stage/Contents/Resources/"
+cp Resources/Assets.car Resources/AppIcon.icns Resources/openings.tsv Resources/book.bin Resources/repertoires.pgn Resources/syzygy.tsv THIRD_PARTY_NOTICES.md "$stage/Contents/Resources/"
 cp Info.plist.in "$stage/Contents/Info.plist"
 xattr -cr "$stage"; codesign --force --sign - "$stage"
 rm -rf "ChessAic Reader.app"; ditto "$stage" "ChessAic Reader.app"

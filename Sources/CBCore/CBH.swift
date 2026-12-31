@@ -1,6 +1,9 @@
 import Foundation
 
-public struct GuidingText: Sendable { public var title = "", body = "", isHTML = false }
+public struct GuidingText: Sendable {
+    public var title = "", body = "", isHTML = false
+    public init(title: String = "", body: String = "", isHTML: Bool = false) { self.title = title; self.body = body; self.isHTML = isHTML }
+}
 
 public protocol Database: AnyObject {
     var name: String { get }

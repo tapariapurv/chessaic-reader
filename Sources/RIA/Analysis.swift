@@ -37,7 +37,7 @@ extension Session {
             let v: [MoveVerdict]
             do { guard let r = try await verdicts(start, moves, e, ms: ms, { self?.analysis = $0; return self != nil }) else { return }; v = r } catch { Library.shared.error = error.localizedDescription; return }
             guard let self, self.game.start == start, self.game.mainline.map({ self.game.nodes[$0].move }) == moves else { return }
-            if review { var r: Review?; self.change { r = $0.review(v, book: bookLength(start, moves)) }; self.review = r; self.walking = false } else { self.change { $0.annotate(v) } }
+            if review { var r: Review?; self.change { r = $0.review(v, book: bookLength(start, moves)) }; self.review = r; self.judged = v; self.found = []; self.finding = nil; self.walking = false; if let r { CoachStore.shared.keep(self.game, r, v) } } else { self.change { $0.annotate(v) } }
             self.graph = true
         }
     }
@@ -57,10 +57,11 @@ extension Session {
         let p = position, n = node
         pondering = true
         Task { [weak self] in
-            let r = await e.think(p, ms: 700)
+            let m: Move?
+            if let l = self?.match?.level { m = await levelMove(e, p, l); try? await Task.sleep(for: .milliseconds(500)) } else { m = await e.think(p, ms: 700).move }
             guard let self, self.opponent === e else { return }
             self.pondering = false
-            if let m = r.move { if self.node == n, self.position == p { self.playMoves([m]) } else { self.reply() } }
+            if let m { if self.node == n, self.position == p { self.playMoves([m]) } else { self.reply() } }
             else if let s = e.problem { self.stopPlaying(); Library.shared.error = s }
         }
     }
@@ -163,7 +164,7 @@ enum Online {
     static func cloudDB(_ action: String, _ p: Position) async throws -> String {
         String(decoding: try await get("https://www.chessdb.cn/cdb.php", ["action": action, "board": p.fen]), as: UTF8.self)
     }
-    struct Table: Decodable { struct M: Decodable { let uci: String }; let category: String, dtz: Int?, dtm: Int?, moves: [M] }
+    struct Table: Decodable { struct M: Decodable { let uci: String, category: String?, dtz: Int?, dtm: Int? }; let category: String, dtz: Int?, dtm: Int?, moves: [M] }
 }
 
 struct OnlinePanel: View {
@@ -261,33 +262,19 @@ extension Library {
     }
 
     /// The newest public games of a player, as a database of their own.
-    func download(player: String, chessCom: Bool, count: Int) {
+    func download(player: String, chessCom: Bool, count: Int, follow: Bool = false) {
         let name = player.trimmingCharacters(in: .whitespacesAndNewlines)
         guard job == nil, !name.isEmpty, let safe = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-_"))) else { return }
+        let base = "\(safe) (\(chessCom ? "Chess.com" : "Lichess"))", u = Self.installed.appendingPathComponent(base + ".pgn")
+        if follow, !Self.followed.contains(u.path) { Self.followed.append(u.path) }
+        if let s = sources.first(where: { $0.url.lastPathComponent == u.lastPathComponent }) { show = s.url; return update(s) }
         let j = Job("Getting the games of “\(name)”"); job = j
         Task {
             defer { job = nil }
             do {
-                var out = ""
-                if chessCom {
-                    struct A: Decodable { let archives: [String] }
-                    var n = 0
-                    for a in try JSONDecoder().decode(A.self, from: await Online.get("https://api.chess.com/pub/player/\(safe.lowercased())/games/archives")).archives.reversed() where n < count {
-                        guard a.hasPrefix("https://api.chess.com/") else { continue }
-                        let t = PGN.parse(String(decoding: try await Online.get(a + "/pgn"), as: UTF8.self)).prefix(count - n)
-                        out += t.map(PGN.write).joined(separator: "\n") + "\n"; n += t.count
-                        j.fraction = Double(n) / Double(count); j.detail = "\(n) games"
-                        if j.cancelled { return }
-                    }
-                } else {
-                    j.detail = "Lichess sends about 20 games a second"
-                    out = String(decoding: try await Online.get("https://lichess.org/api/games/user/\(safe)", ["max": "\(count)"]), as: UTF8.self)
-                }
+                let out = try await onlineGames(name, chessCom: chessCom, count: count) { n, t in j.detail = t; if n > 0 { j.fraction = Double(n) / Double(count) }; return !j.cancelled }
                 if j.cancelled { return }
                 guard out.contains("[Event") else { throw CBError("“\(name)” has no public games there.") }
-                let base = "\(safe) (\(chessCom ? "Chess.com" : "Lichess"))"
-                var u = Self.installed.appendingPathComponent(base + ".pgn"), k = 2
-                while FileManager.default.fileExists(atPath: u.path) { u = Self.installed.appendingPathComponent("\(base) \(k).pgn"); k += 1 }
                 try out.write(to: u, atomically: true, encoding: .utf8)
                 refresh(); show = u
             } catch { if !j.cancelled { self.error = error.localizedDescription } }
@@ -299,15 +286,39 @@ struct OnlineGamesSheet: View {
     @AppStorage("onlineName") private var name = ""
     @AppStorage("onlineSite") private var site = "Lichess"
     @State private var count = 200
+    @State private var regular = true
+    @State private var mine = true
+    @State private var followed = Library.followed
     @Environment(\.dismiss) private var dismiss
+    private let library = Library.shared
+    private var clean: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var known: OnlineSource? { library.sources.first { $0.name.lowercased() == clean.lowercased() && $0.chessCom == (site != "Lichess") } }
     var body: some View {
         VStack(spacing: 0) {
             Form {
-                Picker("From", selection: $site) { Text("Lichess").tag("Lichess"); Text("Chess.com").tag("Chess.com") }.pickerStyle(.segmented)
-                TextField("Player’s user name", text: $name)
-                Picker("Newest games", selection: $count) { ForEach([50, 200, 500, 1000], id: \.self) { Text("\($0)").tag($0) } }
+                if !library.sources.isEmpty {
+                    Section("Your databases") {
+                        ForEach(library.sources) { s in
+                            HStack(spacing: 12) {
+                                VStack(alignment: .leading) { Text(s.name).lineLimit(1); Text(s.chessCom ? "Chess.com" : "Lichess").font(.caption).foregroundStyle(.secondary) }; Spacer()
+                                Toggle("Regularly", isOn: Binding { followed.contains(s.url.path) } set: { on in followed.removeAll { $0 == s.url.path }; if on { followed.append(s.url.path) }; Library.followed = followed }).toggleStyle(.checkbox).fixedSize().help("Check for new games by itself")
+                                Button("Update") { library.update(s); dismiss() }.disabled(library.job != nil)
+                            }
+                        }
+                    }
+                }
+                Section {
+                    Picker("From", selection: $site) { Text("Lichess").tag("Lichess"); Text("Chess.com").tag("Chess.com") }.pickerStyle(.segmented)
+                    TextField("Player’s user name", text: $name)
+                    if known == nil { Picker("Newest games", selection: $count) { ForEach([50, 200, 500, 1000], id: \.self) { Text("\($0)").tag($0) } } }
+                    Toggle("Check for new games regularly and add them", isOn: $regular)
+                    Toggle("These are my games", isOn: $mine).help("Reviews of these games count towards your progress and make puzzles")
+                }
             }.formStyle(.grouped)
-            HStack { Spacer(); Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction); Button("Get Games") { Library.shared.download(player: name, chessCom: site != "Lichess", count: count); dismiss() }.keyboardShortcut(.defaultAction).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty) }.padding()
-        }.frame(width: 420).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer(); Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(known == nil ? "Get Games" : "Update Database") { if mine { CoachStore.addName(clean) }; library.download(player: known?.name ?? clean, chessCom: site != "Lichess", count: count, follow: regular); dismiss() }.keyboardShortcut(.defaultAction).disabled(clean.isEmpty || library.job != nil)
+            }.padding()
+        }.frame(width: 460).fixedSize(horizontal: false, vertical: true)
     }
 }
