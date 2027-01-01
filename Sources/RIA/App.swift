@@ -32,10 +32,12 @@ final class Delegate: NSObject, NSApplicationDelegate {
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
             let r = e.window?.firstResponder, m = e.modifierFlags.intersection([.command, .control, .option])
             // The arrows step through the game wherever the focus is in its window, short of text, lists and controls that use them.
-            if m.isEmpty, [123, 124, 125, 126, 115, 119].contains(e.keyCode), let w = Go.front, w.window != nil, w.window === e.window, e.window?.attachedSheet == nil, !w.touring,
+            if m.isEmpty, [123, 124, 125, 126, 115, 119].contains(e.keyCode), let w = Go.front, w.window != nil, w.window === e.window || Floats.shared.owner(e.window) === w, e.window?.attachedSheet == nil, !w.touring,
                !(r is NSText), !(r is BoardNSView), !(r is NotationText), !(r is NSSlider), !(r is NSSegmentedControl), !((r is NSTableView || r is NSScrollView) && [125, 126].contains(e.keyCode)) {
                 if boardKey(e, w.session) { return nil }
             }
+            // Space plays and pauses a video that is in a window of its own.
+            if m.isEmpty, e.keyCode == 49, !(r is NSText), let w = Go.front, w.window === e.window, w.places[.video] == .window, let v = w.session.video { v.toggle(); return nil }
             guard m == .control, !(r is BoardNSView), !(r is NSText), let c = e.charactersIgnoringModifiers, c.first?.isLetter == true,
                   let k = NSEvent.keyEvent(with: .keyDown, location: e.locationInWindow, modifierFlags: e.modifierFlags.subtracting(.control).union(.command), timestamp: e.timestamp, windowNumber: e.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: e.isARepeat, keyCode: e.keyCode),
                   NSApp.mainMenu?.performKeyEquivalent(with: k) == true else { return e }
@@ -54,7 +56,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
 
 /// What a board window shows. The same game never opens twice.
 /// `node` is the move to show; `prep` opens the Reference tab on the games of one player.
-struct BoardRequest: Codable, Hashable { var db: URL?, index: Int?, video: URL?, pgn: String?, new: UUID?, node: Int?, prep: ReferenceFilter?, tour: Bool?, panel: String?, level: Int?, review: Bool? }
+struct BoardRequest: Codable, Hashable { var db: URL?, index: Int?, video: URL?, pgn: String?, new: UUID?, node: Int?, prep: ReferenceFilter?, tour: Bool?, panel: String?, level: Int?, review: Bool?, record: Bool? }
 
 /// Opens windows from anywhere.
 @MainActor enum Go {
@@ -147,7 +149,12 @@ enum Dialog: String, Identifiable { case header, setup, goto, before, after, eng
     var videoAt = 0.52
     var kibitzerAt = 0.7
     var notes = true
+    var leftAt = 0.3
+    var places: [Pane: PaneSpot] = [:]    // panes in windows of their own, see Panes.swift
+    var small = false                  // the video is only its controls below the board, and plays on
+    var target: PaneSpot?                 // where the pane being dragged would land
     var touring = false
+    var recorder: Recorder?
     private var begun = false
     /// What the window holds now. Its request follows, so opening a game again or reopening the app shows that game.
     var shown: BoardRequest? {
@@ -168,12 +175,15 @@ enum Dialog: String, Identifiable { case header, setup, goto, before, after, eng
         if let t = r?.panel { tab = t }
         if let l = r?.level { session.playLevel(l) }
         if r?.review == true { session.reviewGame() }
+        if r?.record == true { record(into: model) }
         if r?.tour == true { touring = true }
     }
     func nextTab() { let t = Self.tabs; tab = t[((t.firstIndex(of: tab) ?? 0) + 1) % t.count] }
     func layout(_ n: String) {
-        notes = n != "Board Only"
-        side = ["Big Notation": 0.32, "Big Board": 0.66, "Video": 0.5][n] ?? 0.5; videoAt = 0.52; kibitzerAt = n == "Big Engine" ? 0.35 : 0.7
+        notes = n != "Board Only"; small = !notes && session.video != nil && places[.video] == nil
+        for p in Pane.allCases where notes { put(p, n == "Three Columns" && (p == .video || p == .engines) ? .left : .right) }
+        leftAt = 0.3
+        side = ["Big Notation": 0.32, "Big Board": 0.66, "Video": 0.5, "Three Columns": 0.55][n] ?? 0.5; videoAt = 0.52; kibitzerAt = n == "Big Engine" ? 0.35 : 0.7
     }
     /// From a text a link opens its own window, from a game it stays here.
     private func open(_ m: DatabaseModel, _ i: Int) { if session.text != nil { Go.board(m.id, i) } else if session.mayLeave() { session.open(m, i) } }
@@ -186,7 +196,7 @@ enum Dialog: String, Identifiable { case header, setup, goto, before, after, eng
         guard let kind = a.first, a.count > 1, let db = session.database?.db ?? model?.db else { return }
         if kind == "tag_game", a.count >= 8 {
             if let best = linkedGame(db, a), let m = session.database ?? model { open(m, best) } else { Library.shared.error = "The linked game was not found in this database." }
-        } else { medium(a[1]) }
+        } else { medium(a.count > 3 ? linkedVideo(link) ?? a[1] : a[1]) }   // a name with commas comes in pieces
     }
     /// Opens a file that a game or text names, by its Windows path below the database's folder.
     func medium(_ path: String) {
@@ -235,7 +245,8 @@ enum Dialog: String, Identifiable { case header, setup, goto, before, after, eng
 extension FocusedValues { @Entry var window: WindowState?; @Entry var list: ListState? }
 
 struct Commands: SwiftUI.Commands {
-    @FocusedValue(\.window) private var w
+    @FocusedValue(\.window) private var focused
+    private var w: WindowState? { focused ?? Floats.shared.front }
     @FocusedValue(\.list) private var l
     @Environment(\.openWindow) private var open
     @AppStorage("coordinates") private var coordinates = true
@@ -285,6 +296,7 @@ struct Commands: SwiftUI.Commands {
             Button(w?.three == true ? "Board 2D" : "3D Board") { w?.three.toggle() }.disabled(s == nil)
             Toggle("Coordinates", isOn: $coordinates); Toggle("Show Arrows", isOn: $showLast); Toggle("Board Sounds", isOn: $sounds)
             Menu("Layout") { ForEach(layouts, id: \.0) { n in Button(n.0) { w?.layout(n.0) } } }.disabled(w == nil)
+            Menu("Arrange Panes") { if let w { ArrangeMenu(w: w) } }.disabled(w == nil)
             Divider()
         }
         CommandMenu("Game") {

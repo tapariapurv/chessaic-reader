@@ -79,3 +79,8 @@ dialog.tour{width:560px;border-radius:22px;padding:30px;text-align:center}.tour 
 .readies{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}.ready{padding:16px;border-radius:16px;display:flex;flex-direction:column;gap:6px}.ready>b{font-size:16px}.ready>p{margin:0;flex:1}.ready .bar{margin-top:6px}
 [data-link]{color:var(--accent);cursor:pointer}[data-link]:hover{text-decoration:underline}
 .base.drop,.side button.drop{outline:2px solid var(--accent);outline-offset:-2px}
+.panehd{display:flex;align-items:center;height:28px;padding:0 4px 0 12px;font-size:12px;font-weight:600;flex:none;gap:8px}.panehd>:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tools{display:flex;margin-left:auto;flex:none}.tools .ib{width:26px;height:24px;color:var(--dim);touch-action:none}
+.snap{position:fixed;z-index:50;pointer-events:none;border-radius:14px;background:color-mix(in srgb,var(--accent) 18%,transparent);border:2px solid var(--accent)}
+.card.mini{flex-direction:row;height:auto;margin-top:7px}.mini>.grow{height:54px;flex:1}.mini .panehd{order:2;height:54px}.mini .panehd>:first-child{max-width:150px}
+body.float{display:flex;flex-direction:column;height:100vh;padding:6px;overflow:hidden}body.float>*{min-height:0;width:auto!important}
+.recbar{flex-direction:row;align-items:center;gap:14px;padding:10px;margin:7px 8px 0;flex:none}.recbar .btn{display:inline-flex;align-items:center;gap:6px;border-radius:18px}.recbar .btn svg{width:16px;height:16px}.recdot{width:10px;height:10px;border-radius:50%;background:#d33b30}.recdot.off{background:var(--dim)}

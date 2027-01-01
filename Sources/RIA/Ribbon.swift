@@ -141,10 +141,10 @@ private struct HelpButton: View {
 }
 
 struct PaneHeader<M: View>: View {
-    let title: String; var close: (() -> Void)?; @ViewBuilder var menu: M
+    let title: String; var close: (() -> Void)?; var handle: PaneHandle?; @ViewBuilder var menu: M
     var body: some View {
         HStack(spacing: 4) {
-            Text(title).font(.system(size: 12, weight: .semibold)).lineLimit(1); Spacer()
+            Text(title).font(.system(size: 12, weight: .semibold)).lineLimit(1); Spacer(); handle
             Menu { menu } label: { Image(systemName: "ellipsis").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).frame(width: 20, height: 20).contentShape(.rect) }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().accessibilityLabel("\(title) options")
             if let close { Button(action: close) { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).frame(width: 20, height: 20).contentShape(.rect) }.buttonStyle(.plain).help("Close").accessibilityLabel("Close \(title)") }
         }.padding(.leading, 8).padding(.trailing, 4).frame(height: 26).background(Color.cbRibbon).overlay(alignment: .bottom) { Color.cbLine.frame(height: 1) }

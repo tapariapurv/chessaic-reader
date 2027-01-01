@@ -82,6 +82,10 @@ struct DraftSheet: View {
     @State private var look = false
     @Environment(\.dismiss) private var dismiss
     private func add(_ s: String) { let b = draft.text.body; draft.text.body = b + (b.isEmpty || b.hasSuffix("\n") ? "" : "\n") + s }
+    private func link(_ t: String, _ to: String) {
+        let file = to.hasPrefix("video:") ? String(to.dropFirst(6)).removingPercentEncoding : nil
+        add(draft.text.isHTML ? "<p><a href=\"\(file.map(videoLink) ?? to)\">\(t.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;"))</a></p>" : "[\(t.replacingOccurrences(of: "[", with: "(").replacingOccurrences(of: "]", with: ")"))](\(to))")
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             TextField("Title", text: $draft.text.title, prompt: Text("Title")).textFieldStyle(.plain).font(.system(size: 22, weight: .bold))
@@ -89,7 +93,9 @@ struct DraftSheet: View {
                 Picker("View", selection: $look) { Text("Write").tag(false); Text("Preview").tag(true) }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 Picker("Format", selection: $draft.text.isHTML) { Text("Text").tag(false); Text("HTML").tag(true) }.labelsHidden().fixedSize()
                 Spacer()
-                if !look { ForEach([("Heading", "# Heading", "<h2>Heading</h2>"), ("List", "- First\n- Second", "<ul><li>First</li><li>Second</li></ul>"), ("Bold", "**bold**", "<b>bold</b>")], id: \.0) { b in Button(b.0) { add(draft.text.isHTML ? b.2 : b.1) } } }
+                if !look { ForEach([("Heading", "# Heading", "<h2>Heading</h2>"), ("List", "- First\n- Second", "<ul><li>First</li><li>Second</li></ul>"), ("Bold", "**bold**", "<b>bold</b>")], id: \.0) { b in Button(b.0) { add(draft.text.isHTML ? b.2 : b.1) } }
+                    LinkButton(title: "Link to Video", items: { model.videos.map { ($0.deletingPathExtension().lastPathComponent, "video:" + ($0.lastPathComponent.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")) } }, pick: link)
+                    LinkButton(title: "Link to Game", items: { gameLinks(model.db) }, pick: link) }
             }
             Group {
                 if look { GuideView(text: draft.text, folder: model.id.deletingLastPathComponent()) { _ in } }

@@ -11,7 +11,7 @@ struct KibitzerPane: View {
     var body: some View {
         let e = engine
         VStack(alignment: .leading, spacing: 0) {
-            PaneHeader(title: "Kibitzer: \(e.name.isEmpty ? "No Engine" : e.name)", close: { session.removeKibitzer(e) }) {
+            PaneHeader(title: "Kibitzer: \(e.name.isEmpty ? "No Engine" : e.name)", close: { session.removeKibitzer(e) }, handle: session.owner.map { PaneHandle(w: $0, pane: .engines) }) {
                 Button("Copy Lines to Notation") { if let l = e.lines.first { copyIn(l) } }.disabled(e.lines.isEmpty)
                 Button("Engine Management…") { settings() }
             }
@@ -143,34 +143,43 @@ struct PlayerView: NSViewRepresentable {
 /// The media window: the picture over ChessBase's dark control strip.
 struct VideoPane: View {
     @Bindable var video: VideoModel
+    let w: WindowState
+    var small = false
     var close: () -> Void
     @State private var drag: Double?
     @AppStorage("volume") private var volume = 1.0
     var body: some View {
         VStack(spacing: 0) {
-            PaneHeader(title: video.url.deletingPathExtension().lastPathComponent, close: close) { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([video.url]) } }
+            if !small { if w.place(.video) != .window {
+            PaneHeader(title: video.url.deletingPathExtension().lastPathComponent, close: close, handle: PaneHandle(w: w, pane: .video)) {
+                PaneChoices(w: w, pane: .video); Divider(); Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([video.url]) } }
+            } 
             ZStack {
                 Color.black
                 PlayerView(player: video.player)
                 if let f = video.converting { note { ProgressView(value: f).frame(width: 200); Text("Converting this Windows Media video, once") } }
                 else if let p = video.problem { note { Text(p).multilineTextAlignment(.center).frame(maxWidth: 340).textSelection(.enabled) } }
                 else if !video.follows { note { Button("Resume Lesson", systemImage: "arrow.uturn.backward") { video.follows = true; video.player.play() }.help("Take the board back to the video") } }
-            }
+            } }
             TimelineView(.periodic(from: .now, by: 0.25)) { _ in strip }
         }
         .onAppear { video.player.volume = Float(volume) }.onChange(of: volume) { video.player.volume = Float(volume) }
     }
     private func note<C: View>(@ViewBuilder _ c: () -> C) -> some View { VStack(spacing: 8) { c() }.padding(16).background(.regularMaterial, in: .rect(cornerRadius: 12)) }
+    @State private var wide = true   // a narrow pane leaves out the volume and the jumps
     private var strip: some View {
         let p = video.player, all = p.currentItem?.duration.seconds ?? 0, length = max(all.finite, 0), now = drag ?? min(max(p.currentTime().seconds.finite, 0), length), going = p.timeControlStatus != .paused
         return HStack(spacing: 10) {
-            round(going ? "Pause" : "Play", going ? "pause.fill" : "play.fill", 34) { if going { p.pause() } else { if !video.follows { video.follows = true }; p.play() } }.keyboardShortcut(.space, modifiers: [])
+            round(going ? "Pause" : "Play", going ? "pause.fill" : "play.fill", 34) { video.toggle() }.keyboardShortcut(.space, modifiers: [])
             Text("\(clock(now))-\(clock(length))").font(.system(size: 13, weight: .medium, design: .monospaced)).foregroundStyle(Color(red: 0.36, green: 0.95, blue: 0.45)).padding(.horizontal, 8).frame(height: 24).background(.black, in: .rect(cornerRadius: 4)).fixedSize()
-            round("Back 10 Seconds", "backward.fill", 26) { seek(now - 10) }; round("Forward 10 Seconds", "forward.fill", 26) { seek(now + 10) }
+            if wide { round("Back 10 Seconds", "backward.fill", 26) { seek(now - 10) }; round("Forward 10 Seconds", "forward.fill", 26) { seek(now + 10) } }
             Slider(value: Binding { now } set: { drag = $0 }, in: 0...max(length, 1)) { on in if !on, let d = drag { seek(d); drag = nil } }.controlSize(.small).accessibilityLabel("Position")
-            Image(systemName: "speaker.wave.2.fill").font(.system(size: 11))
-            Slider(value: $volume, in: 0...1).controlSize(.small).frame(width: 70).accessibilityLabel("Volume")
-        }.foregroundStyle(.white).padding(.horizontal, 10).frame(height: 46).background(LinearGradient(colors: [Color(nsColor: NSColor(hex: 0x4a4d52)), Color(nsColor: NSColor(hex: 0x24262a))], startPoint: .top, endPoint: .bottom)).environment(\.colorScheme, .dark)
+            if wide { Image(systemName: "speaker.wave.2.fill").font(.system(size: 11)); Slider(value: $volume, in: 0...1).controlSize(.small).frame(width: 70).accessibilityLabel("Volume") }
+            if small {
+                if !video.follows { Button("Resume Lesson") { video.follows = true; p.play() }.help("Take the board back to the video") }
+                round("Show the Video", "arrow.up.left.and.arrow.down.right", 26) { w.put(.video, w.docked(.video)) }; round("Close the Video", "xmark", 26, close)
+            } else if w.place(.video) != .window { round("Minimize, Keep Playing", "arrow.down.right.and.arrow.up.left", 26) { w.small = true } }
+        }.foregroundStyle(.white).padding(.horizontal, 10).frame(maxWidth: .infinity).frame(height: 46).onGeometryChange(for: Bool.self) { $0.size.width > 440 } action: { wide = $0 }.background(LinearGradient(colors: [Color(nsColor: NSColor(hex: 0x4a4d52)), Color(nsColor: NSColor(hex: 0x24262a))], startPoint: .top, endPoint: .bottom)).environment(\.colorScheme, .dark)
     }
     private func seek(_ t: Double) { video.player.seek(to: CMTime(seconds: max(0, t), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) }
     private func clock(_ t: Double) -> String { let s = t.isFinite ? Int(t) : 0; return String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) }

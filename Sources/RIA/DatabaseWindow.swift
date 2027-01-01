@@ -357,6 +357,7 @@ private struct ListBody: View {
                 }
                 Group_("Make") {
                     BigMenu(title: "Add Text or Video", icon: "doc.badge.plus", tint: .cbGreen) { Button("Write a Text…") { draft = TextDraft() }; Button("Add Text or Web Pages…") { l.model.addPages() }; Button("Add Videos…") { l.model.addFilms() } }.disabled(!l.model.writable)
+                    Big(Act("Record Video", "video.fill", .cbRed, on: l.model.writable) { Go.board(BoardRequest(db: l.model.id, index: l.picked.first, record: true)) })
                     Big(Act("Edit Text", "square.and.pencil", .cbGold, on: l.model.writable && textAt != nil) { if let i = textAt, let t = try? l.model.db.text(i) { draft = TextDraft(at: i, text: t) } })
                     BigMenu(title: "Create DVD", icon: "opticaldisc.fill", tint: .cbRed) { Button("Disc Image to Burn or Share…") { Library.shared.disc(l.model, image: true) }; Button("Folder…") { Library.shared.disc(l.model, image: false) } }
                 }

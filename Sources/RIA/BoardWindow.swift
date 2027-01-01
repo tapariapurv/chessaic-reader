@@ -1,7 +1,7 @@
 import CBCore
 import SwiftUI
 
-let layouts: [(String, String)] = [("Standard", "rectangle.split.2x1"), ("Big Notation", "text.justify.left"), ("Big Board", "checkerboard.rectangle"), ("Board Only", "square"), ("Big Engine", "cpu"), ("Video", "play.rectangle")]
+let layouts: [(String, String)] = [("Standard", "rectangle.split.2x1"), ("Big Notation", "text.justify.left"), ("Big Board", "checkerboard.rectangle"), ("Board Only", "square"), ("Big Engine", "cpu"), ("Video", "play.rectangle"), ("Three Columns", "rectangle.split.3x1")]
 
 struct BoardWindow: View {
     @Binding var request: BoardRequest?
@@ -9,16 +9,17 @@ struct BoardWindow: View {
     @Environment(\.controlActiveState) private var active
     var body: some View {
         BoardBody(w: w).frame(minWidth: 820, minHeight: 560).modifier(Chrome(w: w))
-            .onAppear { w.begin(request); if request?.level != nil || request?.tour != nil || request?.review != nil { request?.level = nil; request?.tour = nil; request?.review = nil } }.onDisappear { _ = w.session.mayLeave(cancel: false); w.session.end() }
+            .onAppear { w.begin(request); if request?.level != nil || request?.tour != nil || request?.review != nil || request?.record != nil { request?.record = nil; request?.level = nil; request?.tour = nil; request?.review = nil } }.onDisappear { w.recorder?.close(); _ = w.session.mayLeave(cancel: false); Floats.shared.drop(w); w.session.end() }
             .onChange(of: active) { if active == .key { Go.front = w; w.window = NSApp.keyWindow } }
             .onChange(of: w.shown) { if let s = w.shown { request = s } else if request?.index != nil || request?.video != nil { request = BoardRequest(new: UUID()) } }
             .focusedSceneValue(\.window, w)
     }
 }
-private struct BoardBody: View {
+struct BoardBody: View {
     @Bindable var w: WindowState
+    private let only: Pane?                      // the one pane a torn off window shows
     @Bindable var s: Session
-    init(w: WindowState) { _w = Bindable(w); _s = Bindable(w.session) }
+    init(w: WindowState, only: Pane? = nil) { self.only = only; _w = Bindable(w); _s = Bindable(w.session) }
     @AppStorage("board") private var theme = "Wood"
     @AppStorage("pieces") private var pieces = "Classic"
     @AppStorage("coordinates") private var coordinates = true
@@ -37,6 +38,9 @@ private struct BoardBody: View {
         return gameTitle(h) + [h.event.isEmpty ? "" : ", \(h.event)", h.year > 0 && !h.event.contains("\(h.year)") ? " \(h.year)" : "", h.eco.isEmpty ? "" : "  \(h.eco)", "  " + cell(h, "Result")].joined()
     }
     var body: some View {
+        if let only { pane(only).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.cbPaper) } else { whole }
+    }
+    private var whole: some View {
         VStack(spacing: 0) {
             Ribbon(title: title, tabs: ["Home", "Analysis", "Board", "Training", "View"], tab: $w.ribbon, folded: $w.folded, board: w) {
                 Quick(Act("Database Window", "cylinder.split.1x2") { Go.database() }); Quick(Act("Save", "square.and.arrow.down", on: s.hasContent) { s.save() })
@@ -51,8 +55,10 @@ private struct BoardBody: View {
             }
             HStack(spacing: 0) { Group {
                 if let t = s.text { GuideView(text: t, folder: (s.database ?? w.model)?.id.deletingLastPathComponent() ?? .homeDirectory) { w.follow($0) }.pane() }
-                else if w.notes { Split(across: true, at: $w.side) { table.pane().padding(.trailing, 2) } b: { right.padding(.leading, 2) } } else { table.pane() }
-            }; if w.chatting { ChatSide(w: w).transition(still ? .opacity : .move(edge: .trailing)) } }.padding(.horizontal, 8).clipped()
+                else if w.column(.left).isEmpty { middle } else { Split(across: true, at: $w.leftAt) { column(.left).padding(.trailing, 2) } b: { middle.padding(.leading, 2) } }
+            }; if w.chatting { ChatSide(w: w).transition(still ? .opacity : .move(edge: .trailing)) } }.padding(.horizontal, 8).clipped().overlay { snapping }
+            if w.small, let v = s.video { VideoPane(video: v, w: w, small: true) { s.closeVideo() }.pane().padding(.horizontal, 8).padding(.top, 4).transition(still ? .opacity : .move(edge: .bottom).combined(with: .opacity)) }
+            if let r = w.recorder { RecordBar(r: r, w: w).transition(still ? .opacity : .move(edge: .bottom).combined(with: .opacity)) }
             StatusBar {
                 let h = s.game.header
                 Text(s.text != nil ? "Text" : h.eco.isEmpty ? (s.position.black ? "Black to move" : "White to move") : "\(h.eco)  \(openingName(h.eco))"); Spacer()
@@ -60,6 +66,7 @@ private struct BoardBody: View {
                 if let i = s.index, let m = s.database { Text("\(m.title), \(i + 1) of \(m.db.count.formatted())") }
             }
         }
+        .onChange(of: s.video?.url) { w.tidy() }.onChange(of: s.kibitzers.isEmpty) { w.tidy() }.onChange(of: w.notes) { w.tidy() }
         .sheet(item: $w.dialog) { d in
             switch d {
             case .header: HeaderSheet(h: s.game.header) { s.setHeader($0) }
@@ -91,6 +98,7 @@ private struct BoardBody: View {
             Small(Act("Remove All Kibitzers", "xmark.circle", .cbRed, on: !s.kibitzers.isEmpty) { s.removeKibitzers() }, Act("Engine Management", "gearshape") { settings() })
             Small(Act("Get Engines", "arrow.down.circle", .cbGreen) { w.dialog = .engines }, Act("Create UCI Engine", "wrench.and.screwdriver") { engine() })
         }
+        Group_("Video") { Big(Act("Record Video", "video.fill", .cbRed, lit: w.recorder != nil) { withAnimation(.smooth(duration: 0.25)) { w.record() } }) }
         Group_("Database") {
             Big(Act("Load Previous Game", "chevron.left.square.fill", on: s.index != nil) { w.neighbour(-1) }); Big(Act("Load Next Game", "chevron.right.square.fill", on: s.index != nil) { w.neighbour(1) })
             Big(Act("Games List", "list.bullet.rectangle.fill", .cbGold, on: w.model != nil) { if let m = w.model { Go.list(m.id) } })
@@ -161,6 +169,9 @@ private struct BoardBody: View {
     }
     @ViewBuilder private var view: some View {
         Group_("Standard Layouts") { ForEach(layouts, id: \.0) { n in Big(Act(n.0, n.1) { w.layout(n.0) }) } }
+        Group_("Panes") {
+            BigMenu(title: "Arrange", icon: "rectangle.3.group.fill", tint: .cbGreen) { ArrangeMenu(w: w) }
+        }
         Group_("Notation") {
             Switches { Toggle("Notation Pane", isOn: $w.notes); Toggle("Figurines", isOn: $figurines) }
             Small(Act("Larger Text", "textformat.size.larger") { textSize = min(textSize + 1, 28) }, Act("Smaller Text", "textformat.size.smaller") { textSize = max(textSize - 1, 10) })
@@ -199,17 +210,37 @@ private struct BoardBody: View {
             Button("Cancel", systemImage: "xmark") { s.choosing = nil }.labelStyle(.iconOnly).buttonStyle(.borderless).keyboardShortcut(.cancelAction)
         }.padding(12).glassEffect(.regular, in: .rect(cornerRadius: 20))
     }
-    @ViewBuilder private var right: some View {
-        if let v = s.video { Split(across: false, at: $w.videoAt) { VideoPane(video: v) { s.closeVideo() }.pane().padding(.bottom, 2) } b: { lower.padding(.top, 2) } } else { lower }
+    @ViewBuilder private var middle: some View {
+        if w.column(.right).isEmpty { table.pane() } else { Split(across: true, at: $w.side) { table.pane().padding(.trailing, 2) } b: { column(.right).padding(.leading, 2) } }
     }
-    @ViewBuilder private var lower: some View {
-        if s.kibitzers.isEmpty { notation.pane().tour("Moves") }
-        else { Split(across: false, at: $w.kibitzerAt) { notation.pane().tour("Moves").padding(.bottom, 2) } b: { VStack(spacing: 4) { ForEach(s.kibitzers, id: \.key) { KibitzerPane(session: s, engine: $0).pane() } }.padding(.top, 2) } }
+    /// The panes on one side of the board: the video, then the notation, then the engines.
+    @ViewBuilder private func column(_ at: PaneSpot) -> some View {
+        let l = w.column(at), rest = l.filter { $0 != .video }
+        if l.first == .video, !rest.isEmpty { Split(across: false, at: $w.videoAt) { pane(.video).padding(.bottom, 2) } b: { stack(rest).padding(.top, 2) } } else { stack(l) }
+    }
+    @ViewBuilder private func stack(_ l: [Pane]) -> some View {
+        if l.count > 1 { Split(across: false, at: $w.kibitzerAt) { pane(l[0]).padding(.bottom, 2) } b: { pane(l[1]).padding(.top, 2) } } else if let p = l.first { pane(p) }
+    }
+    @ViewBuilder private func pane(_ p: Pane) -> some View {
+        switch p {
+        case .video: if let v = s.video { VideoPane(video: v, w: w) { s.closeVideo() }.pane() }
+        case .moves: notation.pane().tour("Moves")
+        case .engines: VStack(spacing: 4) { ForEach(s.kibitzers, id: \.key) { KibitzerPane(session: s, engine: $0).pane() } }
+        }
+    }
+    /// Where the pane being dragged will land.
+    @ViewBuilder private var snapping: some View {
+        if let t = w.target {
+            GeometryReader { g in
+                RoundedRectangle(cornerRadius: 12).fill(Color.accentColor.opacity(0.22)).strokeBorder(Color.accentColor, lineWidth: 2).frame(width: g.size.width * (t == .window ? 0.4 : 0.34), height: t == .window ? g.size.height * 0.4 : nil)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: t == .left ? .leading : t == .right ? .trailing : .center).padding(6)
+            }.allowsHitTesting(false)
+        }
     }
     private var notation: some View {
         VStack(spacing: 0) {
             MatchBar(session: s)
-            TabRow(tabs: WindowState.tabs, tab: $w.tab)
+            HStack(spacing: 0) { TabRow(tabs: WindowState.tabs, tab: $w.tab); PaneHandle(w: w, pane: .moves).padding(.trailing, 4) }.background(Color.cbRibbon)
             switch w.tab {
             case "Openings Book": BookPanel(session: s)
             case "Online": OnlinePanel(session: s)

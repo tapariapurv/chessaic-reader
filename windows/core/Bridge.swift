@@ -149,6 +149,7 @@ final class Doc {
     func change(_ f: (inout Game) -> Void) { undo.append(g); redo = []; if undo.count > 200 { undo.removeFirst() }; f(&g); edited = true }
 }
 nonisolated(unsafe) var docs: [Int: Doc] = [:], lastDoc = 0
+nonisolated(unsafe) var recording = SyncLog()
 func doc(_ j: J) throws -> Doc { guard let d = docs[j.i("gid")] else { throw CBError("This game is closed.") }; return d }
 func hold(_ g: Game, _ db: String? = nil, _ i: Int? = nil) -> Doc { lastDoc += 1; let d = Doc(g); d.db = db; d.index = i; docs[lastDoc] = d; return d }
 
@@ -563,6 +564,12 @@ nonisolated(unsafe) let ops: [String: (J) throws -> Any] = [
         try r.share.write(to: dir.appendingPathComponent("out/" + j.s("name")))
         return ["added": r.added, "removed": r.removed] as J
     },
+    "record": { j in   // start: a new recording; else what the board shows at a moment
+        if j["start"] != nil { recording = SyncLog(); return true }
+        let d = try doc(j); recording.add(ms: j.i("ms"), game: j["whole"] as? Bool == true ? d.g : nil, node: j.i("node")); return true
+    },
+    "recordEnd": { j in try recording.write(beside: URL(fileURLWithPath: j.s("path"))); return true },
+    "gameLinks": { j in gameLinks(try open(j).db).map { [$0.title, $0.link] } },
     "sync": { j in
         try Sync.events(for: URL(fileURLWithPath: j.s("path"))).map { e -> J in
             switch e.action {

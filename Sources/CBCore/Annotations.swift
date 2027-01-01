@@ -1,6 +1,6 @@
 import Foundation
 
-private let languages = [42: 0, 53: 1, 49: 2, 43: 3, 70: 4, 103: 5, 117: 6, 116: 7]   // nation -> English, German, French, Spanish, …
+let languages = [42: 0, 53: 1, 49: 2, 43: 3, 70: 4, 103: 5, 117: 6, 116: 7]   // nation -> English, German, French, Spanish, …
 
 /// Parses consecutive .cba items: i24 position, type, u16 size including this 6-byte head.
 func parseItems(_ b: Bytes, from: Int = 0, _ f: (Int, Annotation) -> Void) {

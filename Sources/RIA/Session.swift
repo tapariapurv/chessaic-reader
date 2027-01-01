@@ -107,7 +107,7 @@ import SwiftUI
     func toStart() { leaveVideo(); node = 0 }
     func toEnd() { leaveVideo(); node = game.end(from: node) }
     func go(_ n: Int) { leaveVideo(); node = n }
-    private func leaveVideo() { if let video, video.follows { video.follows = false; video.player.pause() } }
+    private func leaveVideo() { if let video, video.follows { video.follows = false; if owner?.away != true { video.player.pause() } } }
     private func click() { if UserDefaults.standard.bool(forKey: "sounds") { NSSound(named: "Tink")?.stop(); NSSound(named: "Tink")?.play() } }
 
     func apply(_ a: SyncEvent.Action) {

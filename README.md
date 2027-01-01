@@ -16,6 +16,8 @@ Step by step guides: https://tapariapurv.github.io/chessaic-reader/guides/
 - **Ready-made repertoires**: 24 common openings for White and Black to get as databases, edit and train.
 - **Folders**: group your databases on the first screen with New Folder. Right-click a database to move it, or drag it onto a folder. The files stay where they are.
 - **Database Builder**: collect games by player, opening, year and rating into a new database with a contents page, add your own texts, web pages and videos, and make a DVD of it. The games on the DVD are PGN, which ChessBase opens.
+- **Record Video**: film yourself beside the board; moves, comments and arrows are saved in step with the video, in ChessBase's format, and go on the DVD. Texts can link to videos and games.
+- **Movable panes**: put the video, notation and engines left, right or below the board, or in a window of their own, and minimize a video while it plays on.
 - **Analysis**: Full Analysis of a game with move marks and an evaluation graph, an evaluation bar and best move arrows you can switch on or off, Show Threat, and play against the engine from any position.
 - **Openings and endgames**: the Online tab shows master games, cloud evaluations and endgame tablebases from Lichess. It needs the internet, but no account.
 - **Offline endgame tables**: get the Syzygy tables for up to 4 pieces (4 MB) or 5 pieces (980 MB) in Get Engines, or choose a folder of your own.

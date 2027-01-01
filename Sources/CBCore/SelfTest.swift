@@ -108,6 +108,17 @@ public func selfTest() throws -> [String] {
     if castle.parseUCI("e1h1") != castle.parseUCI("e1g1") || castle.parseUCI("e1a1") != castle.parseUCI("e1c1") || castle.parseUCI("e1h1") == nil { bad.append("uci castling") }
     let book = try explorerMoves(Data(#"{"moves":[{"uci":"e7e5","san":"e5","averageRating":2400,"white":3,"draws":2,"black":1}]}"#.utf8), g.position(at: g.mainline[0]))
     if book.first?.wins != 1 || book.first?.losses != 3 || book.first?.games != 6 { bad.append("explorer") }
+    // A recording read back: names, comments, arrows, variations and node numbers.
+    var rec = PGN.parse("[White \"Tal, Mihail\"]\n[Black \"Fischer\"]\n\n1. e4 {Good} (1. d4 d5 (1... Nf6 2. c4) 2. c4) 1... c5 (1... e5 2. Nf3) 2. Nf3 d6 *")[0], log = SyncLog()
+    rec.nodes[1].notes.append(.arrows([(2, 12, 28)]))
+    let last = rec.nodes.count - 1; log.add(ms: 0, game: rec, node: 0); log.add(ms: 3_661_500, game: nil, node: last)
+    let ev = Sync.parse(sidecar: log.text)
+    if ev.count == 2, case .load(let g, 0) = ev[0].action, case .goto(let n) = ev[1].action {
+        if PGN.write(g) != PGN.write(rec) || g.position(at: n).board != rec.position(at: last).board || ev[1].ms != 3_661_500 { bad.append("video sync: read back") }
+    } else { bad.append("video sync") }
+    var mate = Game(); mate.start = Position(fen: "7k/P7/8/8/8/8/8/K7 b - - 0 1") ?? .start; log = SyncLog(); log.add(ms: 0, game: mate, node: 0)
+    if case .load(let g, _)? = Sync.parse(sidecar: log.text).first?.action { if g.start.board != mate.start.board || !g.start.black { bad.append("video sync: position") } } else { bad.append("video sync: set-up position") }
+    if !richText("See [the intro](video:A & B.mp4)").contains("<a href=\"\(videoLink("A & B.mp4"))\">the intro</a>") || linkedVideo(videoLink("x\\A, B.mp4") + ",)") != "A, B.mp4" { bad.append("video links") }
     #if !os(WASI)
     // An engine archive with the program one folder down.
     let inner = dir.appendingPathComponent("pack/stockfish"), tgz = dir.appendingPathComponent("e.tar.gz")

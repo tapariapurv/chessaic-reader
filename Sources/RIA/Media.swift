@@ -33,6 +33,8 @@ import SwiftUI
         observer = nil; job?.terminate()
     }
 
+    func toggle() { if player.timeControlStatus != .paused { player.pause() } else { if !follows { follows = true }; player.play() } }
+
     private func prepare() async {
         guard ["wmv", "wma", "avi", "asf"].contains(url.pathExtension.lowercased()) else { return start(url) }
         do { start(try await Self.convert(url, started: { self.job = $0 }) { self.converting = $0 }) }

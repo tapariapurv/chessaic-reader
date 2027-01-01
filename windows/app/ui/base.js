@@ -39,11 +39,11 @@ const rechrome = title => { if (title != null) ribbonState.args[0] = title; chro
 
 /** items: {t, i, k shortcut, f, on} or null for a line */
 function menu(x, y, items) {
-  $('.menu')?.remove()
+  const D = menu.doc || document, V = D.defaultView; $('.menu', D)?.remove()   // the menu of a pane in its own window opens there
   const m = h('div.menu', { role: 'menu' }, items.map(q => q ? h('button', { role: 'menuitem', disabled: q.on === false, onclick: () => { m.remove(); attempt(q.f) } }, q.i && icon(q.i), q.t, q.k && h('kbd', q.k)) : h('hr')))
-  document.body.append(m); m.style.left = clamp(x, 4, innerWidth - m.offsetWidth - 6) + 'px'; m.style.top = clamp(y, 4, innerHeight - m.offsetHeight - 6) + 'px'
-  const off = e => { if (!m.contains(e.target)) { m.remove(); removeEventListener('pointerdown', off, true) } }; addEventListener('pointerdown', off, true)
-  m.addEventListener('keydown', e => { const l = [...m.querySelectorAll('button:enabled')], i = l.indexOf(document.activeElement); if (e.key === 'ArrowDown') l[(i + 1) % l.length].focus(); else if (e.key === 'ArrowUp') l.at(i - 1).focus(); else if (e.key === 'Escape') m.remove(); else return; e.preventDefault(); e.stopPropagation() })
+  D.body.append(m); m.style.left = clamp(x, 4, V.innerWidth - m.offsetWidth - 6) + 'px'; m.style.top = clamp(y, 4, V.innerHeight - m.offsetHeight - 6) + 'px'
+  const off = e => { if (!m.contains(e.target)) { m.remove(); V.removeEventListener('pointerdown', off, true) } }; V.addEventListener('pointerdown', off, true)
+  m.addEventListener('keydown', e => { const l = [...m.querySelectorAll('button:enabled')], i = l.indexOf(D.activeElement); if (e.key === 'ArrowDown') l[(i + 1) % l.length].focus(); else if (e.key === 'ArrowUp') l.at(i - 1).focus(); else if (e.key === 'Escape') m.remove(); else return; e.preventDefault(); e.stopPropagation() })
   m.querySelector('button:enabled')?.focus({ focusVisible: false })
 }
 /** Shows a dialog; resolves with the pressed button's value. buttons: [text, value, main] */
@@ -51,7 +51,7 @@ function dialog(title, body, buttons = [['Close', null, true]], opt = {}) {
   return new Promise(done => {
     const d = h('dialog', { style: opt.width ? `width:${opt.width}px` : '' }, h('form', { method: 'dialog', onsubmit: e => { e.preventDefault(); const b = buttons.find(b => b[2]); if (b) finish(b[1]) } }, title && h('h1', title), body, h('div.end', buttons.map(b => h('button', { type: b[2] ? 'submit' : 'button', className: 'btn' + (b[2] ? ' go' : ''), onclick: b[2] ? null : () => finish(b[1]) }, b[0])))))
     const finish = async v => { if (typeof v === 'function') { try { v = await v() } catch (e) { return toast(e.message) } if (v === false) return } d.close(); d.remove(); done(v) }
-    d.addEventListener('cancel', e => { e.preventDefault(); finish(null) }); document.body.append(d); d.showModal(); opt.ready?.(finish); if (!opt.focus) d.querySelector('input,textarea,select')?.focus()
+    d.addEventListener('cancel', e => { e.preventDefault(); finish(null) }); if (menu.doc) window.focus(); document.body.append(d); d.showModal(); opt.ready?.(finish); if (!opt.focus) d.querySelector('input,textarea,select')?.focus()
   })
 }
 const confirmBox = (title, text, yes) => dialog(title, h('p', text), [['Cancel', false], [yes, true, true]])

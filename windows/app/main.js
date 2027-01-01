@@ -78,7 +78,8 @@ function openWindow(kind, arg = {}) {
   w.on('resized', () => { settings['size.' + kind] = w.getSize(); writeSafely(data('settings.json'), JSON.stringify(settings, null, 1)) })
   w.on('close', e => { if (w.dirty && !w.sure) { e.preventDefault(); send(w, 'closing') } })
   w.on('closed', () => { (w.engines || []).forEach(engines.close); if (key) windows.delete(key) })
-  w.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' } })
+  w.webContents.setWindowOpenHandler(({ url }) => { if (url === 'about:blank') return { action: 'allow', overrideBrowserWindowOptions: { title: 'ChessAic Reader', icon: path.join(bundled, 'icon.png'), minWidth: 280, minHeight: 160, autoHideMenuBar: true, backgroundColor: nativeTheme.shouldUseDarkColors ? '#1c1d20' : '#f3f4f7', webPreferences: { sandbox: false, backgroundThrottling: false } } }; if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' } })
+  w.webContents.on('did-create-window', k => { (w.kids ??= new Set()).add(k); k.on('closed', () => w.kids.delete(k)); k.webContents.setWindowOpenHandler(() => ({ action: 'deny' })) })   // panes in windows of their own
   w.webContents.on('will-navigate', e => e.preventDefault())
   if (process.env.CHESSAIC_LOG) w.webContents.on('console-message', e => { if (e.level !== 'debug') console.log(`[${kind}]`, e.message, e.lineNumber) })
   w.loadFile(path.join(__dirname, 'ui', 'index.html'), { query: { kind, arg: JSON.stringify(arg) } })
@@ -391,6 +392,19 @@ const calls = {
   repertoire: (w, black) => { const p = repertoire(black); if (!exists(p)) { fs.mkdirSync(library(), { recursive: true }); fs.writeFileSync(p, '') } return p },
   memory: (w, m) => { const p = library('Repertoire Training.json'); if (m) return writeSafely(p, JSON.stringify(m)); try { return JSON.parse(fs.readFileSync(p, 'utf8')) } catch { return {} } },
   readyMade: () => fs.readFileSync(path.join(res, 'repertoires.pgn'), 'utf8'),
+  pin: (w, on) => w.kids?.forEach(k => k.setAlwaysOnTop(!!on)),
+  // A recording is written as it comes, so that a long one never fills the memory
+  filmStart: async (w, db, name, kind) => {
+    const d = side(db), s = String(name || '').replace(/[\\/:*?"<>|]/g, ' ').trim().slice(0, 80) || 'Video'; if (!['mp4', 'webm'].includes(kind)) throw new Error('This kind of video is not supported.'); await fsp.mkdir(d, { recursive: true })
+    let to = path.join(d, `${s}.${kind}`), n = 2; while (exists(to) || exists(to.replace(/\w+$/, 'txt'))) to = path.join(d, `${s} ${n++}.${kind}`); w.film = to; await fsp.writeFile(to + '.part', ''); return to
+  },
+  filmAdd: (w, to, b) => { if (to !== w.film) throw new Error('This recording has ended.'); return fsp.appendFile(to + '.part', b) },
+  filmEnd: async (w, to, db) => {   // the index goes to the front, so that jumping is quick everywhere
+    if (to !== w.film) throw new Error('This recording has ended.'); w.film = null; const part = to + '.part', neat = `${to}.neat.${ext(to)}`, tool = process.platform === 'win32' ? path.join(bundled, 'ffmpeg', 'ffmpeg.exe') : process.env.CHESSAIC_FFMPEG || 'ffmpeg'
+    const good = await new Promise(f => spawn(tool, ['-nostdin', '-v', 'error', '-i', part, '-c', 'copy', ...ext(to) === 'mp4' ? ['-movflags', '+faststart'] : [], '-y', neat], { windowsHide: true, stdio: 'ignore' }).on('error', () => f(false)).on('exit', k => f(!k)))
+    if (good) { await fsp.rename(neat, to); await fsp.rm(part) } else { await fsp.rm(neat, { force: true }); await fsp.rename(part, to) }
+    tell('changed', db); return to
+  },
   addFilms: async (w, db) => {
     const l = (await dialog.showOpenDialog(w, { properties: ['openFile', 'multiSelections'], filters: [{ name: 'Videos', extensions: ['mp4', 'webm', 'mov', 'wmv', 'avi'] }] })).filePaths, d = side(db)
     if (l.length) await fsp.mkdir(d, { recursive: true }); for (const f of l) await fsp.cp(f, path.join(d, path.basename(f)), { force: false }); return l.length

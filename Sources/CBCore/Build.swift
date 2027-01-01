@@ -9,11 +9,31 @@ public func fileName(_ s: String) -> String {
     return t.isEmpty ? "Database" : t
 }
 
-/// Plain writing with a little formatting: “# ” headings, “- ” lists, **bold**, blank lines between paragraphs.
+/// The link that opens a video of the database, and the links to its games, for texts.
+public func videoLink(_ file: String) -> String { "cblink:" + ("tag_stream," + file).addingPercentEncoding(withAllowedCharacters: .alphanumerics)! }
+public func gameLinks(_ db: Database, max: Int = 1000) -> [(title: String, link: String)] {
+    (0..<db.count).lazy.map(db.header).filter { !$0.isText && !$0.isDeleted }.prefix(max).map { h in ("\(h.white) – \(h.black)" + (h.year > 0 ? " \(h.year)" : ""), link(h)) }
+}
+/// The file that a tag_stream link opens, without folders.
+public func linkedVideo(_ link: String) -> String? {
+    let l = link.removingPercentEncoding ?? link
+    guard let r = l.range(of: "tag_stream,", options: .caseInsensitive) else { return nil }
+    return String(l[r.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: " ,;)'\"")).split { $0 == "\\" || $0 == "/" }.last.map(String.init)
+}
+
+/// Plain writing with a little formatting: “# ” headings, “- ” lists, **bold**, [links](video:Name.mp4), blank lines between paragraphs.
 public func richText(_ s: String) -> String {
     var out = "", para: [String] = [], list = false
+    func links(_ s: String) -> String {
+        var s = s
+        while let r = s.range(of: "\\[[^\\]]+\\]\\((video:|cblink:|https?://)[^)]+\\)", options: .regularExpression) {
+            let p = s[r].dropFirst().dropLast().components(separatedBy: "]("), to = p[1...].joined(separator: "](")
+            s.replaceSubrange(r, with: "<a href=\"\(to.hasPrefix("video:") ? videoLink((to.dropFirst(6).removingPercentEncoding ?? String(to.dropFirst(6))).replacingOccurrences(of: "&amp;", with: "&")) : to)\">\(p[0])</a>")
+        }
+        return s
+    }
     func bold(_ s: String) -> String {
-        let p = escaped(s).components(separatedBy: "**"); guard p.count > 2 else { return p.joined(separator: "**") }
+        let p = links(escaped(s)).components(separatedBy: "**"); guard p.count > 2 else { return p.joined(separator: "**") }
         return p.enumerated().map { $0.offset % 2 == 1 && $0.offset < p.count - 1 ? "<b>\($0.element)</b>" : ($0.offset % 2 == 1 ? "**" : "") + $0.element }.joined()
     }
     func flush() { if !para.isEmpty { out += "<p>" + para.joined(separator: "<br>") + "</p>\n"; para = [] }; if list { out += "</ul>\n"; list = false } }
@@ -134,6 +154,8 @@ public func writeDisc(_ db: Database, name: String, to dir: URL, step: (Double) 
     let fm = FileManager.default, stem = fileName(name)
     for d in ["", "For ChessBase", "Texts"] { let u = d.isEmpty ? dir : dir.appendingPathComponent(d); if !fm.fileExists(atPath: u.path) { try fm.createDirectory(at: u, withIntermediateDirectories: true) } }
     var all = Data(), games = Data(), list = "", n = 0, texts = 0
+    func path(_ p: String...) -> String { p.map { $0.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "" }.joined(separator: "/") }
+    let films = ((try? fm.contentsOfDirectory(atPath: db.url.deletingPathExtension().appendingPathExtension("html").path)) ?? []).filter { ["mp4", "m4v", "mov", "webm", "wmv"].contains(($0 as NSString).pathExtension.lowercased()) }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     for i in 0..<db.count {
         if i % 200 == 0, !step(Double(i) / Double(db.count)) { throw CancellationError() }
         let h = db.header(i); if h.isDeleted { continue }
@@ -141,14 +163,17 @@ public func writeDisc(_ db: Database, name: String, to dir: URL, step: (Double) 
             guard let t = try? db.text(i) else { continue }
             texts += 1; all += Data(PGNDatabase.entry(t).utf8)
             let f = String(format: "%02d ", texts) + fileName(t.title) + ".html"
-            // Links to games work only inside the app.
-            let plain = t.page.replacingOccurrences(of: "href\\s*=\\s*[\"'](cblink|javascript):[^\"']*[\"']", with: "", options: [.regularExpression, .caseInsensitive])
+            // Links to games work only inside the app; links to videos play them in any browser.
+            var plain = t.page
+            while let r = plain.range(of: "href\\s*=\\s*[\"'](cblink|javascript):[^\"']*[\"']", options: [.regularExpression, .caseInsensitive]) {
+                plain.replaceSubrange(r, with: linkedVideo(String(plain[r])).map { "href=\"../\(path(stem + ".html", $0))\"" } ?? "")
+            }
             try Data(plain.utf8).write(to: dir.appendingPathComponent("Texts").appendingPathComponent(f))
-            list += "<li><a href=\"Texts/\(f.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")\">\(escaped(t.title))</a></li>"
+            list += "<li><a href=\"Texts/\(path(f))\">\(escaped(t.title))</a></li>"
         } else if let g = try? db.game(i) { let d = Data((PGN.write(g) + "\n").utf8); all += d; games += d; n += 1 }
     }
     try all.write(to: dir.appendingPathComponent(stem + ".pgn"))
     try games.write(to: dir.appendingPathComponent("For ChessBase").appendingPathComponent(stem + ".pgn"))
-    let start = "<p>\(n) games\(texts > 0 ? ", \(texts) texts" : "").</p><h2>How to open it</h2><ul><li><b>ChessAic Reader:</b> choose Install DVD or Download, then this disc.</li><li><b>ChessBase and other chess programs:</b> open the PGN file in the folder “For ChessBase”.</li></ul>" + (list.isEmpty ? "" : "<h2>Texts</h2><ul>\(list)</ul>")
+    let start = "<p>\(n) games\(texts > 0 ? ", \(texts) texts" : "").</p><h2>How to open it</h2><ul><li><b>ChessAic Reader:</b> choose Install DVD or Download, then this disc.</li><li><b>ChessBase and other chess programs:</b> open the PGN file in the folder “For ChessBase”.\(films.isEmpty ? "" : " The videos are in the folder “\(escaped(stem)).html”; the text file beside a video moves the board with it, so keep the two together.")</li></ul>" + (films.isEmpty ? "" : "<h2>Videos</h2><ul>" + films.map { "<li><a href=\"\(path(stem + ".html", $0))\">\(escaped(($0 as NSString).deletingPathExtension))</a></li>" }.joined() + "</ul>") + (list.isEmpty ? "" : "<h2>Texts</h2><ul>\(list)</ul>")
     try Data(GuidingText(title: name, body: start, isHTML: true).page.utf8).write(to: dir.appendingPathComponent("Start.html"))
 }

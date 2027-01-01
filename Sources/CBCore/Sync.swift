@@ -100,6 +100,7 @@ public enum Sync {
             var q = Position()
             for i in 0..<64 { let x = b.u8(p + i); if (1...6).contains(x & 7), x < 16 { q.board[i] = UInt8(x) } }
             for (i, (k, r, c)) in [(32, 0, 0), (32, 56, 0), (39, 7, 8), (39, 63, 8)].enumerated() where q.at(k) == 1 + c && q.at(r) == 5 + c { q.castling |= 1 << i }
+            q.black = b.u8(p + 64) == 1
             g.start = q
             p += 75
         }
