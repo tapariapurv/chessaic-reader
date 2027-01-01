@@ -3,7 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// A place in the folder tree.
-enum Place: Hashable { case mine, purchased, folder(URL) }
+enum Place: Hashable { case mine, purchased, folder(URL), group(String) }
 
 private let kinds: Set<String> = ["cbh", "pgn", "chessaic", "ctg", "cbv", "cbz", "exe", "iso", "msi"]
 private func contents(_ u: URL) -> [URL] {
@@ -54,6 +54,7 @@ struct DatabaseWindow: View {
     @State private var folded = false
     @State private var place = Place.mine
     @State private var picked: URL?
+    @State private var pickedGroup: String?
     @State private var chosen: (db: URL, game: Int)?
     @State private var find = ""
     @State private var password = ""
@@ -69,6 +70,7 @@ struct DatabaseWindow: View {
     @AppStorage("quickBoard") private var quick = true
     @Environment(\.accessibilityReduceMotion) private var still
     private var model: DatabaseModel? { picked.flatMap { $0.isDatabase ? library.model($0) : nil } }
+    private var group: String? { if case .group(let n) = place { n } else { nil } }
     private var path: URL? { if case .folder(let u) = place { return u }; return place == .purchased ? Library.installed : nil }
 
     var body: some View {
@@ -86,7 +88,7 @@ struct DatabaseWindow: View {
                 Split(across: false, at: $split) { shelf.pane().padding(.bottom, 2) } b: { list.pane().padding(.top, 2) }.tour("Library")
                 }
             }.padding(.horizontal, 8)
-            StatusBar { Text(picked?.path ?? path?.path ?? "My Databases"); Spacer(); if let m = model { Text("\(m.db.count.formatted()) Games") } }
+            StatusBar { Text(picked?.path ?? path?.path ?? group ?? "My Databases"); Spacer(); if let m = model { Text("\(m.db.count.formatted()) Games") } }
         }
         .frame(minWidth: 760, minHeight: 480)
         .overlay(alignment: .bottom) { if let j = library.job { card(j).padding(28).transition(still ? .opacity : .move(edge: .bottom).combined(with: .opacity)) } }
@@ -100,13 +102,16 @@ struct DatabaseWindow: View {
         }
         .sheet(item: Bindable(library).sheet) { s in switch s { case .online: OnlineGamesSheet(); case .cloud: CloudSheet(); case .games: OnlineDatabaseSheet(); case .build: BuilderSheet() } }
         .onAppear { fill(); if picked == nil { picked = files.first { Covers.image($0) != nil } ?? files.first } }
-        .onChange(of: place) { fill(); picked = nil }
-        .onChange(of: library.databases) { fill() }
-        .onChange(of: library.show, initial: true) { if let u = library.show { library.show = nil; place = library.isInstalled(u) ? .purchased : .mine; DispatchQueue.main.async { picked = u } } }
+        .onChange(of: place) { fill(); picked = nil; pickedGroup = nil }
+        // What is opened, made or installed while a folder is open goes into that folder.
+        .onChange(of: library.databases) { old, new in if let group { for u in new where !old.contains(u) && library.group(of: u) == nil { library.move(u, to: group) } }; fill() }
+        .onChange(of: library.groups) { if let group, library.groups[group] == nil { place = .mine }; fill() }
+        .onChange(of: library.show, initial: true) { if let u = library.show { library.show = nil; place = library.group(of: u).map(Place.group) ?? (library.isInstalled(u) ? .purchased : .mine); DispatchQueue.main.async { picked = u } } }
     }
     private func fill() {
         switch place {
-        case .mine: files = [Library.myGames] + library.databases + library.books
+        case .mine: files = [Library.myGames] + (library.databases + library.books).filter { library.group(of: $0) == nil }
+        case .group(let n): files = ([Library.myGames] + library.databases + library.books).filter { library.group(of: $0) == n }
         case .purchased: files = (library.databases + library.books).filter { library.isInstalled($0) && $0 != Library.myGames && $0 != Library.clip }
         case .folder(let u): files = contents(u)
         }
@@ -115,10 +120,10 @@ struct DatabaseWindow: View {
     @ViewBuilder private var home: some View {
         Group_("Database") {
             Big(Act("Open", "folder.fill", .cbGold) { choose(install: false) })
-            Big(Act("New Database", "plus.square.fill", .cbGreen) { library.newDatabase() }); Big(Act("Database Builder", "hammer.fill", .cbGold) { library.sheet = .build }); Big(Act("Online Database", "globe.europe.africa.fill", .cbGreen) { library.sheet = .games }); Big(Act("Online Games", "globe") { library.sheet = .online }).tour("Online Games"); Big(Act("Player Encyclopedia", "person.text.rectangle.fill") { Go.report(.players) }); Big(Act("Share Between Computers", "arrow.triangle.2.circlepath.icloud.fill") { library.sheet = .cloud })
+            Big(Act("New Database", "plus.square.fill", .cbGreen) { library.newDatabase() }); Big(Act("New Folder", "folder.badge.plus", .cbGold) { place = .mine; library.nameGroup() }); Big(Act("Database Builder", "hammer.fill", .cbGold) { library.sheet = .build }); Big(Act("Online Database", "globe.europe.africa.fill", .cbGreen) { library.sheet = .games }); Big(Act("Online Games", "globe") { library.sheet = .online }).tour("Online Games"); Big(Act("Player Encyclopedia", "person.text.rectangle.fill") { Go.report(.players) }); Big(Act("Share Between Computers", "arrow.triangle.2.circlepath.icloud.fill") { library.sheet = .cloud })
             Big(Act("Purchased Data", "bag.fill") { library.refresh(); place = .purchased; library.addFromWhisky() })
             Big(Act("Show Contents of DVD", "opticaldisc.fill", .cbGrey) { place = .folder(URL(fileURLWithPath: "/Volumes")) })
-            Big(Act("Go Up One Level", "arrow.up.square.fill", .cbGreen, on: path != nil && path!.path != "/") { up() })
+            Big(Act("Go Up One Level", "arrow.up.square.fill", .cbGreen, on: group != nil || path != nil && path!.path != "/") { up() })
             Big(Act("Install", "square.and.arrow.down.fill", .cbGreen) { choose(install: true) })
         }
         Group_("Board") { Big(Act("My Games", "star.fill", .cbGold) { Go.list(Library.myGames) }); Big(Act("Board", "checkerboard.rectangle", .cbRed) { if let c = chosen, c.db == picked { Go.board(c.db, c.game) } else { Go.new() } }); Big(Act("Repertoire", "book.pages.fill", .cbGreen) { Go.report(.repertoire(black: false)) }).tour("Repertoire"); Big(Act("Ready-Made Repertoires", "books.vertical.fill", .cbGold) { Go.report(.ready) }) }
@@ -139,14 +144,17 @@ struct DatabaseWindow: View {
         Group_("Font") { Small(Act("Larger", "textformat.size.larger") { size = min(size + 1, 22) }, Act("Smaller", "textformat.size.smaller") { size = max(size - 1, 10) }) }
         Group_("Appearance") { Picker("Appearance", selection: $appearance) { Text("Automatic").tag(""); Text("Light").tag("light"); Text("Dark").tag("dark") }.labelsHidden().frame(width: 120).padding(8) }
     }
-    private func up() { if let p = path { place = .folder(p.deletingLastPathComponent()) } }
+    private func up() { if group != nil { place = .mine } else if let p = path { place = .folder(p.deletingLastPathComponent()) } }
     private func removable(_ u: URL?) -> Bool { u.map { library.databases.contains($0) && $0 != Library.myGames && $0 != Library.clip } ?? false }
 
     private var tree: some View {
         VStack(spacing: 0) {
             PaneHeader(title: "Folders", close: { folders = false }) { Button("Refresh") { library.refresh(); fill() } }
             List(selection: Binding<Place?> { place } set: { if let p = $0 { place = p } }) {
-                Label("My Databases", systemImage: "cylinder.split.1x2").tag(Place.mine)
+                Label("My Databases", systemImage: "cylinder.split.1x2").tag(Place.mine).dropDestination(for: String.self) { l, _ in drop(l, nil) }
+                ForEach(library.groupNames, id: \.self) { n in
+                    Label(n, systemImage: "folder").lineLimit(1).padding(.leading, 14).tag(Place.group(n)).dropDestination(for: String.self) { l, _ in drop(l, n) }.contextMenu { groupMenu(n) }
+                }
                 Label("Purchased Data", systemImage: "bag").tag(Place.purchased)
                 Section("On This Mac") {
                     ForEach([("Desktop", "menubar.dock.rectangle"), ("Documents", "doc"), ("Downloads", "arrow.down.circle")], id: \.0) { n, i in Branch(url: URL.homeDirectory.appendingPathComponent(n), icon: i) }
@@ -156,18 +164,42 @@ struct DatabaseWindow: View {
             TextField("Search", text: $find, prompt: Text("Search")).textFieldStyle(.roundedBorder).padding(8)
         }
     }
-    private var shown: [URL] { find.isEmpty ? files : files.filter { $0.label.localizedCaseInsensitiveContains(find) } }
+    private var shown: [URL] { find.isEmpty ? files : (place == .mine ? [Library.myGames] + library.databases + library.books : files).filter { $0.label.localizedCaseInsensitiveContains(find) } }
+    private var tiles: [String] { place != .mine ? [] : library.groupNames.filter { find.isEmpty || $0.localizedCaseInsensitiveContains(find) } }
+    /// Databases are dragged as plain paths, so the window does not take them for files to open.
+    private func drop(_ l: [String], _ n: String?) -> Bool {
+        let u = ([Library.myGames] + library.databases + library.books).filter { l.contains($0.path) }
+        u.forEach { library.move($0, to: n) }; return !u.isEmpty
+    }
+    @ViewBuilder private func groupMenu(_ n: String) -> some View {
+        Button("Open") { place = .group(n) }
+        Button("Rename…") { let here = group == n; if let new = library.nameGroup(n), here { place = .group(new) } }
+        Divider(); Button("Remove Folder, Keep Databases") { library.removeGroup(n) }
+    }
+    private func tile(_ n: String, _ d: CGFloat, _ wide: Bool) -> some View {
+        let on = n == pickedGroup, l = wide ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 4))
+        return l {
+            Image(systemName: "folder.fill").resizable().scaledToFit().symbolRenderingMode(.hierarchical).foregroundStyle(Color.cbGold).padding(d * 0.12).frame(width: d, height: d)
+            Text(n).font(.system(size: 12)).lineLimit(2).multilineTextAlignment(wide ? .leading : .center)
+            if wide { Spacer(minLength: 0); if icons != "Small Icons" { Text("Folder").font(.system(size: 11)).foregroundStyle(.secondary) } }
+        }
+        .padding(5).frame(maxWidth: .infinity).background(on ? Color.accentColor.opacity(0.18) : .clear, in: .rect(cornerRadius: 9)).contentShape(.rect)
+        .onTapGesture { picked = nil; pickedGroup = n }.simultaneousGesture(TapGesture(count: 2).onEnded { place = .group(n) })
+        .accessibilityElement(children: .combine).accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton).accessibilityAction { place = .group(n) }
+        .dropDestination(for: String.self) { l, _ in drop(l, n) }.contextMenu { groupMenu(n) }
+    }
     private var shelf: some View {
         VStack(spacing: 0) {
             ScrollView {
-                if shown.isEmpty { Text(place == .purchased ? "Nothing installed yet. Drop a DVD, disc image or installer here." : "No databases here").foregroundStyle(.secondary).padding(40) }
+                if shown.isEmpty, tiles.isEmpty { Text(group != nil && find.isEmpty ? "This folder is empty. Drag a database onto it, or open one while you are here." : place == .purchased ? "Nothing installed yet. Drop a DVD, disc image or installer here." : "No databases here").foregroundStyle(.secondary).padding(40) }
                 let d: CGFloat = ["Small Icons": 28, "Medium Icons": 48, "Huge Icons": 128][icons] ?? 80, wide = ["Details", "Tile", "Small Icons"].contains(icons)
                 LazyVGrid(columns: icons == "Details" ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: wide ? 210 : max(d + 26, 92)), alignment: .top)], alignment: .leading, spacing: wide ? 2 : 10) {
+                    ForEach(tiles, id: \.self) { n in tile(n, icons == "Tile" ? 44 : icons == "Details" ? 20 : d, wide) }
                     ForEach(shown, id: \.self) { u in face(u, icons == "Tile" ? 44 : icons == "Details" ? 20 : d, wide) }
                 }.padding(10)
             }
             HStack {
-                Button("Open") { if let u = picked { enter(u) } }.disabled(picked == nil)
+                Button("Open") { if let u = picked { enter(u) } else if let n = pickedGroup { place = .group(n) } }.disabled(picked == nil && pickedGroup == nil)
                 Spacer()
                 Picker("View", selection: $icons) { ForEach(["Details", "Tile", "Small Icons", "Medium Icons", "Big Icons", "Huge Icons"], id: \.self) { Text($0) } }.fixedSize()
             }.controlSize(.small).padding(.horizontal, 10).frame(height: 32).overlay(alignment: .top) { Color.cbLine.frame(height: 1) }
@@ -181,10 +213,19 @@ struct DatabaseWindow: View {
             if wide { Spacer(minLength: 0); if icons != "Small Icons" { Text(u.isFolder ? "Folder" : u.pathExtension.uppercased()).font(.system(size: 11)).foregroundStyle(.secondary) } }
         }
         .padding(5).frame(maxWidth: .infinity).background(on ? Color.accentColor.opacity(0.18) : .clear, in: .rect(cornerRadius: 9)).contentShape(.rect)
-        .onTapGesture { picked = u }.simultaneousGesture(TapGesture(count: 2).onEnded { enter(u) })
+        .onTapGesture { picked = u; pickedGroup = nil }.simultaneousGesture(TapGesture(count: 2).onEnded { enter(u) })
         .accessibilityElement(children: .combine).accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton).accessibilityAction { enter(u) }
+        .draggable(u.path)
         .contextMenu {
             Button("Open") { enter(u) }; Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([u]) }
+            if path == nil || place == .purchased {
+                let here = library.group(of: u)
+                Menu("Move to Folder") {
+                    ForEach(library.groupNames.filter { $0 != here }, id: \.self) { n in Button(n) { library.move(u, to: n) } }
+                    Divider(); Button("New Folder…") { library.nameGroup(adding: u) }
+                }
+                if here != nil { Button("Take Out of Folder") { library.move(u, to: nil) } }
+            }
             if removable(u) { Divider(); Button("Remove…") { remove(u) } }
         }
     }

@@ -36,6 +36,33 @@ import SwiftUI
         refresh()
     }
 
+    // MARK: Folders
+
+    /// Folders of the user's own: names and the databases in them. The files stay where they are.
+    private(set) var groups = UserDefaults.standard.dictionary(forKey: "groups") as? [String: [String]] ?? [:] { didSet { UserDefaults.standard.set(groups, forKey: "groups") } }
+    var groupNames: [String] { groups.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
+    func group(of u: URL) -> String? { groups.first { $0.value.contains(u.standardizedFileURL.path) }?.key }
+    /// A database is in one folder at most; nil takes it out.
+    func move(_ u: URL, to name: String?) {
+        let p = u.standardizedFileURL.path; var g = groups.mapValues { $0.filter { $0 != p } }
+        if let name { g[name, default: []].append(p) }
+        groups = g
+    }
+    func removeGroup(_ n: String) { groups[n] = nil }
+    /// Asks for a name; makes a folder, or renames one. Returns the name when it was done.
+    @discardableResult func nameGroup(_ old: String? = nil, adding u: URL? = nil) -> String? {
+        let a = NSAlert(), f = NSTextField(frame: CGRect(x: 0, y: 0, width: 240, height: 24))
+        a.messageText = old == nil ? "New Folder" : "Rename Folder"; a.informativeText = "Folders group your databases. The files stay where they are."
+        f.stringValue = old ?? ""; f.placeholderString = "Name"; f.setAccessibilityLabel("Name"); a.accessoryView = f; a.addButton(withTitle: old == nil ? "Create" : "Rename"); a.addButton(withTitle: "Cancel"); a.window.initialFirstResponder = f
+        guard a.runModal() == .alertFirstButtonReturn else { return nil }
+        let n = f.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if n.isEmpty || n == old { return nil }
+        if groups[n] != nil { error = "There is already a folder named “\(n)”."; return nil }
+        var g = groups; g[n] = old.flatMap { g.removeValue(forKey: $0) } ?? []; groups = g
+        if let u { move(u, to: n) }
+        return n
+    }
+
     func refresh() {
         var found = Self.scan(Self.installed)
         found += links.map { URL(fileURLWithPath: $0) }.filter { FileManager.default.fileExists(atPath: $0.path) }

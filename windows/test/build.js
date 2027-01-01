@@ -18,6 +18,10 @@ module.exports = async ({ calls, openWindow, app, BrowserWindow }) => {
     const back = await calls.install(w, d); ok(back.installed.length === 1, 'installed again')
     await shot('report', { what: 'text', db: to, i: 0 }, 'cover'); const l = await shot('list', { db: to }, 'list'); ok(await js(l, "!!document.querySelector('.row, tr, .item')"), 'list')
     await js(w, "[...document.querySelectorAll('dialog[open] button')].find(b => /Skip/.test(b.textContent))?.click()"); await wait(500)
+    w.show(); w.moveTop(); await js(w, `setPref('groups', { Openings: [${JSON.stringify(got.path)}] }); dispatchEvent(new KeyboardEvent('keydown', { key: 'F5' }))`); await wait(700)
+    const cards = () => js(w, "[...document.querySelectorAll('.base > span')].map(e => e.textContent)"), top = await cards(); ok(top[0] === 'Openings' && !top.includes(got.name), 'folder ' + top)
+    fs.writeFileSync(path.join(out, 'folders.png'), (await w.webContents.capturePage()).toPNG()); await js(w, "document.querySelector('.base').dispatchEvent(new MouseEvent('dblclick'))"); await wait(700); ok(String(await cards()) === got.name, 'inside')
+    calls.newDatabase(w, 'Filed'); await js(w, "dispatchEvent(new KeyboardEvent('keydown', { key: 'F5' }))"); await wait(700); ok((await cards()).includes('Filed'), 'new one goes in')
     w.show(); w.moveTop(); js(w, 'builderDialog()').catch(() => {}); await wait(1500); ok(await js(w, "[...document.querySelectorAll('dialog[open]')].some(d => /Database Builder/.test(d.textContent))"), 'builder opens'); fs.writeFileSync(path.join(out, 'builder.png'), (await w.webContents.capturePage()).toPNG())
   } catch (e) { log.push('FAILED ' + e.stack) }
   end()

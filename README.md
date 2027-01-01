@@ -13,6 +13,7 @@ Step by step guides: https://tapariapurv.github.io/chessaic-reader/guides/
 - **Simple or advanced**: a simple view with four large buttons, or every tool in a ribbon, each with a guided tour. Find any command with Cmd+K (Windows: Ctrl+K).
 - **Practice**: puzzles from your own mistakes, endgames, opponents of a chosen strength, and a page that shows your progress.
 - **Ready-made repertoires**: 24 common openings for White and Black to get as databases, edit and train.
+- **Folders**: group your databases on the first screen with New Folder. Right-click a database to move it, or drag it onto a folder. The files stay where they are.
 - **Database Builder**: collect games by player, opening, year and rating into a new database with a contents page, add your own texts, web pages and videos, and make a DVD of it. The games on the DVD are PGN, which ChessBase opens.
 - **Analysis**: Full Analysis of a game with move marks and an evaluation graph, an evaluation bar and best move arrows you can switch on or off, Show Threat, and play against the engine from any position.
 - **Openings and endgames**: the Online tab shows master games, cloud evaluations and endgame tablebases from Lichess. It needs the internet, but no account.
