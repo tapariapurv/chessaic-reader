@@ -11,7 +11,8 @@ public func judge(before: Double, after: Double, black: Bool) -> Int? {
 
 public struct MoveVerdict: Sendable {
     public var cp: Int, mate: Int?, chance: Double, depth: Int, best: [Move]   // White's view, before the move
-    public init(cp: Int, mate: Int?, chance: Double, depth: Int, best: [Move]) { self.cp = cp; self.mate = mate; self.chance = chance; self.depth = depth; self.best = best }
+    public var second: Double?   // the chance after the second-best move, when the engine looked at two
+    public init(cp: Int, mate: Int?, chance: Double, depth: Int, best: [Move], second: Double? = nil) { self.second = second; self.cp = cp; self.mate = mate; self.chance = chance; self.depth = depth; self.best = best }
     /// No legal move left: mate or stalemate.
     public init(over p: Position) { self.init(cp: 0, mate: nil, chance: p.inCheck ? (p.black ? 1 : 0) : 0.5, depth: 0, best: []) }
 }

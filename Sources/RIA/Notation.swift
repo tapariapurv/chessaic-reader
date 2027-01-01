@@ -145,6 +145,8 @@ struct NotationView: NSViewRepresentable {
 @MainActor func boardKey(_ e: NSEvent, _ s: Session) -> Bool {
     let f = e.modifierFlags, shift = f.contains(.shift)
     if f.contains(.command) { return false }
+    // In the review the arrows go from the summary into the moves.
+    if s.owner?.tab == "Review", s.reviewed != nil, [123, 124, 125, 126, 115, 119].contains(e.keyCode) { s.walking = true }
     if f.contains(.control) {
         switch e.keyCode {
         case 109: if s.mayLeave() { s.neighbour(-1) }; return true

@@ -83,6 +83,19 @@ public func selfTest() throws -> [String] {
     _ = again.review([30, 30, 30, 30, 90].map { MoveVerdict(cp: $0, mate: nil, chance: winChance($0), depth: 9, best: [Move(15, 21)]) })
     let marks = again.nodes[again.mainline[3]].notes.compactMap { if case .symbols(let l) = $0 { return l }; return nil }
     if marks != [[6]] { bad.append("review replaces its marks: \(marks)") }
+    if ["localhost", "192.168.1.4", "mac.local", "10.0.0.2", "studio"].contains(where: { !isPrivate(host: $0) }) || ["api.openai.com", "8.8.8.8", "10.evil.com", "", "172.32.0.1"].contains(where: isPrivate) { bad.append("private hosts") }
+    // What a move does, the only good move, and what a language model is told and believed.
+    for (fen, san, want) in [("r3k2r/8/8/3N4/8/8/8/4K3 w - - 0 30", "Nc7+", "The knight forks the king and the rook."), ("r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3", "Bb5", "Develops the bishop."), ("3qk3/8/8/8/8/8/8/R3K2R w KQ - 0 20", "O-O", "Castles: the king is safe and the rook joins in."), ("4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 40", "exd5", "Wins a pawn."), ("rnbqkbnr/ppp2ppp/3p4/4p3/3PP3/5N2/PPP2PPP/RNBQKB1R b KQkq - 0 3", "Bg4", "Pins the knight on f3 to the queen. Develops the bishop.")] {
+        let p = Position(fen: fen)!, t = p.parseSAN(san).map { insight(p, $0) } ?? "illegal"; if !t.hasPrefix(want) { bad.append("insight \(san): \(t)") }
+    }
+    let duel = PGN.parse("1. e4 e5 2. Nf3 *")[0], dm = duel.mainline.map { duel.nodes[$0].move }
+    let dv = [0.5, 0.5, 0.5, 0.5].enumerated().map { i, c in MoveVerdict(cp: 0, mate: nil, chance: c, depth: 9, best: i < 3 ? [dm[i]] : [], second: i == 2 ? 0.3 : 0.5) }
+    if let r = Review(start: duel.start, moves: dm, verdicts: dv) {
+        if r.entries.map(\.kind) != [.best, .best, .great] || r.entries[2].note != "The only move that holds." { bad.append("review only move: \(r.entries.map(\.note))") }
+        let t = Brief.tasks(duel, r, dv), f = Brief.facts(duel, duel.mainline[1], lines: [Brief.Line(cp: 30, mate: nil, depth: 9, moves: [dm[2]])], review: r)
+        if t.map(\.index) != [2] || Brief.comments("3: Nf3 brings out the knight and hits e5.", t).count != 1 || !Brief.comments("3: Better was Qh5, which wins at once.", t).isEmpty { bad.append("comments: \(t.map(\.facts))") }
+        if !f.contains("Engine line 1 (+0.30): 2.Nf3") || Brief.named("why not Bc4 or Ke4?", duel.position(at: duel.mainline[1])).count != 1 || Brief.clean("<think>a</think> b") != "b" { bad.append("brief: \(f)") }
+    } else { bad.append("review second best") }
     if reviewed("1. e4 *", [30, 30], []).1?.black != nil { bad.append("review of one move") }
     // Theory is only what comes before the book ends, and the estimate needs a real game.
     let flat = [MoveVerdict](repeating: MoveVerdict(cp: 0, mate: nil, chance: 0.5, depth: 1, best: []), count: 5), open = PGN.parse("1. e4 e5 2. Nf3 Nc6 *")[0]

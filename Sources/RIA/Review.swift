@@ -3,6 +3,10 @@ import SwiftUI
 
 extension Review.Class {
     var hue: NSColor { NSColor(hex: [0x0f9d94, 0x3f78b5, 0x4b8f2f, 0x5f9a45, 0x6f8f62, 0xb98400, 0xd9731a, 0xd6504a, 0xb71c1c, 0xa07850][rawValue]) }
+    /// As text, lifted on dark backgrounds so it stays readable.
+    var ink: NSColor { let h = hue; return NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? h.blended(withFraction: 0.4, of: .white) ?? h : h } }
+    /// The picture for the classes an annotator has no sign for.
+    var icon: String? { switch self { case .book: "book.fill"; case .best: "checkmark.seal.fill"; case .excellent: "checkmark"; case .good: "circle.fill"; case .miss: "eye.slash.fill"; default: nil } }
 }
 extension Session {
     /// The review, as long as it is about the moves now on the board.
@@ -17,35 +21,34 @@ extension Session {
     }
 }
 
+/// The annotator's sign for a class on a small tinted tile.
 struct Badge: View {
     let kind: Review.Class; var size: CGFloat = 20
     var body: some View {
-        Group { if kind == .book { Image(systemName: "book.fill").font(.system(size: size * 0.46, weight: .bold)) } else { Text(kind.symbol).font(.system(size: size * 0.55, weight: .heavy)) } }
-            .foregroundStyle(.white).frame(width: size, height: size).background(Color(nsColor: kind.hue), in: .circle).accessibilityHidden(true)
+        Group { if let i = kind.icon { Image(systemName: i).font(.system(size: size * (kind == .good ? 0.26 : 0.48), weight: .bold)) } else { Text(kind.mark).font(.system(size: size * 0.6, weight: .heavy, design: .rounded)) } }
+            .foregroundStyle(Color(nsColor: kind.ink)).frame(width: size, height: size).background(Color(nsColor: kind.hue).opacity(0.16), in: .rect(cornerRadius: size * 0.3)).accessibilityHidden(true)
     }
 }
 
 /// How many moves of a line masters have played before, from the built-in book.
 func bookLength(_ start: Position, _ moves: [Move]) -> Int { Bundle.main.url(forResource: "book", withExtension: "bin").flatMap { try? OpeningBook($0) }?.length(moves, from: start) ?? 0 }
 
-/// A wide, solid button that gives a little under the pointer.
-struct ChunkyStyle: ButtonStyle {
+/// A wide, rounded button.
+struct WideStyle: ButtonStyle {
     var main = false
     @Environment(\.isEnabled) private var on
     func makeBody(configuration c: Configuration) -> some View {
-        let face = main ? Color(nsColor: NSColor(hex: 0x3b8a3e)) : Color(light: 0xeceef1, dark: 0x3a3c40), edge = main ? Color(nsColor: NSColor(hex: 0x2a682d)) : Color(light: 0xcfd3d9, dark: 0x27282b)
-        c.label.font(.system(size: main ? 16 : 14, weight: .bold)).foregroundStyle(main ? Color.white : .primary).frame(maxWidth: .infinity, minHeight: main ? 44 : 36)
-            .background { RoundedRectangle(cornerRadius: 12).fill(edge).offset(y: c.isPressed ? 0 : 3); RoundedRectangle(cornerRadius: 12).fill(face) }
-            .offset(y: c.isPressed ? 3 : 0).padding(.bottom, 3).opacity(on ? 1 : 0.4).contentShape(.rect).animation(.easeOut(duration: 0.1), value: c.isPressed)
+        c.label.font(.system(size: 13, weight: .semibold)).lineLimit(1).foregroundStyle(main ? Color.white : .primary).frame(maxWidth: .infinity, minHeight: 32)
+            .background(main ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.primary.opacity(0.07)), in: .rect(cornerRadius: 9))
+            .scaleEffect(c.isPressed ? 0.97 : 1).opacity(on ? 1 : 0.4).contentShape(.rect).animation(.easeOut(duration: 0.1), value: c.isPressed)
     }
 }
 
-/// The game looked back on: first the summary, then move by move with the coach.
+/// The game looked back on: first the summary, then move by move.
 struct ReviewPanel: View {
     let session: Session
     @Environment(\.accessibilityReduceMotion) private var still
     @AppStorage("figurines") private var figurines = true
-    @AppStorage("voice") private var voice = false
     private static let order: [Review.Class] = [.brilliant, .great, .book, .best, .excellent, .good, .inaccuracy, .mistake, .miss, .blunder]
 
     var body: some View {
@@ -63,11 +66,11 @@ struct ReviewPanel: View {
         } else { invitation }
     }
     private var invitation: some View {
-        let n = session.game.mainline.count, t = max(1, Int((Double(n + 1) * 0.3).rounded()))
+        let n = session.game.mainline.count, t = max(1, Int((Double(n + 1) * 0.43).rounded()))
         return ContentUnavailableView {
             Label("Game Review", systemImage: "checkmark.seal")
         } description: {
-            Text(n == 0 ? "Open or play a game first." : "See how accurate both players were, which moves decided the game, and what was better.\nTakes about \(t) \(t == 1 ? "second" : "seconds"), all on this Mac.")
+            Text(n == 0 ? "Open or play a game first." : "See how accurate both players were, which moves decided the game, and what was better.\nTakes about \(t) \(t == 1 ? "second" : "seconds")\(AI.shared.reviews && AI.shared.ready && !AI.shared.atHome ? ". Comments come from \(AI.shared.title)." : ", all on your own computers.")")
         } actions: {
             Button("Review This Game") { session.reviewGame() }.buttonStyle(.borderedProminent).controlSize(.large).disabled(n == 0)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -80,62 +83,44 @@ struct ReviewPanel: View {
         return VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: 10) {
-                    speech { Text(Coach.sum(r, session.game)).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true) }
+                    Text(Coach.sum(r, session.game)).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                    if session.remarker != nil { Label("\(AI.shared.title) is writing comments on the key moves.", systemImage: "sparkles").font(.system(size: 12)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
+                    if let t = session.remarkProblem { Text("No comments from the model: \(t)").font(.system(size: 12)).foregroundStyle(Color.cbRed).frame(maxWidth: .infinity, alignment: .leading) }
                     if session.game.profile.count > 1 { EvalGraph(session: session, review: r, height: 80).padding(.horizontal, -8) }
-                    row("Players") { player(h.white, false) } _: { player(h.black, true) }
-                    row("Accuracy") { tile(r.white.map { String(format: "%.1f", $0) }, false) } _: { tile(r.black.map { String(format: "%.1f", $0) }, true) }.help("How close each side came to the engine’s play, out of 100")
-                    Divider().padding(.vertical, 4)
-                    VStack(spacing: 2) { ForEach(Self.order, id: \.self) { k in row(k.name, Badge(kind: k, size: 22)) { count(r, k, false) } _: { count(r, k, true) } } }
-                    Divider().padding(.vertical, 4)
-                    row("Game Rating") { tile(r.rating(black: false).map(String.init), false) } _: { tile(r.rating(black: true).map(String.init), true) }.help("The rating each side played at in this game, estimated from accuracy")
-                    Divider().padding(.vertical, 4)
-                    ForEach(Review.Phase.allCases, id: \.self) { p in row(p.rawValue.capitalized) { grade(r.accuracy(p, black: false)) } _: { grade(r.accuracy(p, black: true)) } }
+                    row("") { player(h.white, false) } _: { player(h.black, true) }
+                    Divider()
+                    row("Accuracy") { figure(r.white.map { String(format: "%.1f", $0) }) } _: { figure(r.black.map { String(format: "%.1f", $0) }) }.help("How close each side came to the engine’s play, out of 100")
+                    row("Game Rating") { figure(r.rating(black: false).map(String.init)) } _: { figure(r.rating(black: true).map(String.init)) }.help("The rating each side played at in this game, estimated from accuracy")
+                    Divider()
+                    VStack(spacing: 2) { ForEach(Self.order, id: \.self) { k in row(k.label, k) { count(r, k, false) } _: { count(r, k, true) } } }
+                    Divider()
+                    ForEach(Review.Phase.allCases, id: \.self) { p in row(p.rawValue.capitalized) { grade(r.accuracy(p, black: false)) } _: { grade(r.accuracy(p, black: true)) } }.help("Accuracy in this part of the game")
                 }.padding(16).frame(maxWidth: 520).frame(maxWidth: .infinity)
             }
             HStack(spacing: 10) {
                 Menu { Button("1 second a move") { session.reviewGame(ms: 1000) }; Button("5 seconds a move") { session.reviewGame(ms: 5000) } } label: { Label("Look Deeper", systemImage: "scope") }.menuStyle(.button).buttonStyle(.borderless).fixedSize().help("Review again with more time for each move")
                 Button("Share", systemImage: "square.and.arrow.up") { Share.summary(session) }.buttonStyle(.borderless).fixedSize().help("Save this summary as an image")
-                Button("Start Review") { session.go(session.game.mainline[0]); show(moves: true) }.buttonStyle(ChunkyStyle(main: true))
+                Button("Go Through the Moves") { session.go(session.game.mainline[0]); show(moves: true) }.buttonStyle(WideStyle(main: true))
             }.padding(.horizontal, 16).padding(.vertical, 10).frame(maxWidth: 552).frame(maxWidth: .infinity).background(Color.cbRibbon).overlay(alignment: .top) { Color.cbLine.frame(height: 1) }
         }
     }
-    private func row(_ t: String, _ middle: some View = Color.clear.frame(width: 22, height: 1), @ViewBuilder _ a: () -> some View, @ViewBuilder _ b: () -> some View) -> some View {
-        HStack(spacing: 6) { Text(t).font(.system(size: 13, weight: .semibold)).frame(width: 92, alignment: .leading); a().frame(maxWidth: .infinity); middle; b().frame(maxWidth: .infinity) }
+    private func row(_ t: String, _ k: Review.Class? = nil, @ViewBuilder _ a: () -> some View, @ViewBuilder _ b: () -> some View) -> some View {
+        HStack(spacing: 8) { if let k { Badge(kind: k, size: 22) }; Text(t).font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading); a().frame(width: 96); b().frame(width: 96) }
     }
     private func player(_ name: String, _ black: Bool) -> some View {
-        VStack(spacing: 6) {
-            Text(name.isEmpty ? (black ? "Black" : "White") : name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-            Image(nsImage: Pieces.image(black ? 9 : 1, 44)).frame(width: 56, height: 56).background(Color(white: black ? 0.78 : 0.42), in: .rect(cornerRadius: 12)).accessibilityHidden(true)
+        HStack(spacing: 5) {
+            Circle().fill(black ? Color(white: 0.12) : .white).overlay { Circle().strokeBorder(Color.secondary.opacity(0.6)) }.frame(width: 10, height: 10).accessibilityHidden(true)
+            Text(name.isEmpty ? (black ? "Black" : "White") : name).font(.system(size: 12, weight: .semibold)).lineLimit(1).help(name)
         }
     }
-    private func tile(_ t: String?, _ black: Bool) -> some View {
-        Text(t ?? "–").font(.system(size: 17, weight: .bold).monospacedDigit()).foregroundStyle(black ? Color.white : .black).frame(width: 68, height: 34)
-            .background(Color(white: black ? 0.2 : 0.96), in: .rect(cornerRadius: 9)).overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(Color.cbLine) }
-    }
+    private func figure(_ t: String?) -> some View { Text(t ?? "–").font(.system(size: 16, weight: .semibold).monospacedDigit()) }
     private func count(_ r: Review, _ k: Review.Class, _ black: Bool) -> some View {
         let n = r.count(k, black: black)
-        return Button { session.seek(1) { $0.kind == k && $0.black == black }; show(moves: true) } label: { Text("\(n)").font(.system(size: 15, weight: .bold).monospacedDigit()).foregroundStyle(ink(k)).opacity(n == 0 ? 0.55 : 1).frame(maxWidth: .infinity, minHeight: 28).contentShape(.rect) }
-            .buttonStyle(.plain).disabled(n == 0).help(n == 0 ? "" : "Go to the next one").accessibilityLabel("\(black ? "Black" : "White"), \(k.name): \(n)")
+        return Button { session.seek(1) { $0.kind == k && $0.black == black }; show(moves: true) } label: { Text("\(n)").font(.system(size: 14, weight: .semibold).monospacedDigit()).foregroundStyle(n == 0 ? Color.secondary.opacity(0.6) : ink(k)).frame(maxWidth: .infinity, minHeight: 26).contentShape(.rect) }
+            .buttonStyle(.plain).disabled(n == 0).help(n == 0 ? "" : "Go to the next one").accessibilityLabel("\(black ? "Black" : "White"), \(k.label): \(n)")
     }
-    @ViewBuilder private func grade(_ a: Double?) -> some View {
-        if let a {
-            let k: Review.Class = a >= 95 ? .best : a >= 88 ? .excellent : a >= 78 ? .good : a >= 65 ? .inaccuracy : a >= 50 ? .mistake : .blunder
-            HStack(spacing: 6) { Badge(kind: k); Text("\(Int(a.rounded()))").font(.system(size: 13, weight: .semibold).monospacedDigit()) }.accessibilityElement(children: .combine).help("Accuracy in this part of the game")
-        } else { Text("–").foregroundStyle(.secondary) }
-    }
-    /// The class colour, lifted on dark backgrounds so it stays readable as text.
-    private func ink(_ k: Review.Class) -> Color { Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? k.hue.blended(withFraction: 0.4, of: .white) ?? k.hue : k.hue }) }
-
-    // MARK: The coach
-    private func speech(@ViewBuilder _ what: () -> some View) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(nsImage: Pieces.image(3, 46)).frame(width: 60, height: 60)
-                .background(LinearGradient(colors: [Color(nsColor: NSColor(hex: 0x4f9d53)), Color(nsColor: NSColor(hex: 0x235a3a))], startPoint: .top, endPoint: .bottom), in: .circle).accessibilityHidden(true)
-            what().padding(12).frame(maxWidth: .infinity, minHeight: 60, alignment: .leading).background(bubble, in: .rect(cornerRadius: 14))
-                .background(alignment: .topLeading) { Rectangle().fill(bubble).frame(width: 14, height: 14).rotationEffect(.degrees(45)).offset(x: -5, y: 23) }
-        }
-    }
-    private var bubble: Color { Color(light: 0xeceef1, dark: 0x34363a) }
+    private func grade(_ a: Double?) -> some View { Text(a.map { "\(Int($0.rounded()))" } ?? "–").font(.system(size: 14).monospacedDigit()).foregroundStyle(a == nil ? .secondary : .primary) }
+    private func ink(_ k: Review.Class) -> Color { Color(nsColor: k.ink) }
     private var score: String? {
         for case .eval(let v, let k, _) in session.game.nodes[session.node].notes { return k == 1 ? (v == 0 ? "#" : "\(v < 0 ? "-" : "")M\(abs(v))") : String(format: "%+.2f", Double(v) / 100) }
         return nil
@@ -151,35 +136,36 @@ struct ReviewPanel: View {
                     Button("Previous Key Move", systemImage: "backward.fill") { session.seek(-1) { $0.kind.key } }.labelStyle(.iconOnly).buttonStyle(.borderless).help("Previous key move")
                     Text("Key Moves").font(.system(size: 12)).foregroundStyle(.secondary)
                     Button("Next Key Move", systemImage: "forward.fill") { session.seek(1) { $0.kind.key } }.labelStyle(.iconOnly).buttonStyle(.borderless).help("Next key move")
-                    Toggle("Spoken Coach", systemImage: voice ? "speaker.wave.2.fill" : "speaker.slash", isOn: $voice).toggleStyle(.button).labelStyle(.iconOnly).buttonStyle(.borderless).help("Hear the comments")
                     Button("Share This Moment", systemImage: "square.and.arrow.up") { Share.moment(session) }.labelStyle(.iconOnly).buttonStyle(.borderless).disabled(i == nil).help("Save this moment as a GIF")
                 }
-                speech {
+                Group {
                     if let f = session.finding {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(f.over ? (f.good == true ? "You found it" : "The best move") : "Find a better move").font(.system(size: 15, weight: .bold)).foregroundStyle(f.good == true ? Color.cbGreen : f.good == false ? .cbRed : .primary)
+                            Text(f.over ? (f.good == true ? "You found it" : "The best move") : "Find a better move").font(.system(size: 17, weight: .bold)).foregroundStyle(f.good == true ? Color.cbGreen : f.good == false ? .cbRed : .primary)
                             Text(f.said).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
                         }
                     } else if let i {
-                        let e = r.entries[i], san = session.game.position(at: session.game.nodes[session.node].parent).san(e.move)
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack(spacing: 8) {
-                                Badge(kind: e.kind, size: 24); Text(Coach.title(e.kind, san)).font(.system(size: 15, weight: .bold)).foregroundStyle(ink(e.kind)).fixedSize(horizontal: false, vertical: true); Spacer(minLength: 0)
-                                if let score { Text(score).fixedSize().font(.system(size: 13, weight: .bold).monospacedDigit()).padding(.horizontal, 8).padding(.vertical, 4).background(Color.cbPaper, in: .rect(cornerRadius: 7)) }
+                        let e = r.entries[i], p = session.game.position(at: session.game.nodes[session.node].parent)
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                Text("\(p.fullmove)\(p.black ? "…" : ".")\(p.san(e.move, figurines: figurines))\(e.kind.mark)").font(.system(size: 22, weight: .bold)).foregroundStyle(e.kind.key ? ink(e.kind) : .primary)
+                                Spacer(minLength: 0)
+                                if let score { Text(score).fixedSize().font(.system(size: 13, weight: .semibold).monospacedDigit()).padding(.horizontal, 8).padding(.vertical, 4).background(Color.primary.opacity(0.07), in: .rect(cornerRadius: 7)).help("The engine’s evaluation, from White’s side") }
                             }
-                            Text(words(r, i, san)).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
+                            HStack(spacing: 7) { Badge(kind: e.kind); Text(e.kind.label).font(.system(size: 13, weight: .semibold)).foregroundStyle(ink(e.kind)) }
+                            Text(words(r, i, p.san(e.move))).font(.system(size: 14)).lineSpacing(2).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                         }
-                    } else { Text(session.node == 0 ? "Ready when you are. Let’s go through it together." : "You’re trying your own idea. Press Next to go back to the game.").font(.system(size: 14)) }
-                }.frame(minHeight: 104, alignment: .top)
+                    } else { Text(session.node == 0 ? "Step through the game with Next or the arrow keys." : "This is a line of your own. Next goes back to the game.").font(.system(size: 14)) }
+                }.frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
                 if let f = session.finding {
                     HStack(spacing: 10) {
-                        if !f.over { Button("Show the Best Move") { session.showBest() }.buttonStyle(ChunkyStyle()).disabled(f.busy) }
-                        Button("Back to the Game") { session.backToGame() }.buttonStyle(ChunkyStyle(main: f.over))
+                        if !f.over { Button("Show the Best Move") { session.showBest() }.buttonStyle(WideStyle()).disabled(f.busy) }
+                        Button("Back to the Game") { session.backToGame() }.buttonStyle(WideStyle(main: f.over))
                     }
                 } else if hidden(r, i), let i {
-                    HStack(spacing: 10) { Button("Find a Better Move") { session.findBetter(i) }.buttonStyle(ChunkyStyle(main: true)); Button("Show the Best Move") { session.findBetter(i, show: true) }.buttonStyle(ChunkyStyle()) }
+                    HStack(spacing: 10) { Button("Find a Better Move") { session.findBetter(i) }.buttonStyle(WideStyle(main: true)); Button("Show the Best Move") { session.findBetter(i, show: true) }.buttonStyle(WideStyle()) }
                 }
-                Button { next(last) } label: { Label(last ? "Finish" : "Next", systemImage: last ? "checkmark" : "arrow.right") }.buttonStyle(ChunkyStyle(main: session.finding == nil && !hidden(r, i))).disabled(session.finding != nil)
+                Button { next(last) } label: { Label(last ? "Finish" : "Next", systemImage: last ? "checkmark" : "arrow.right") }.buttonStyle(WideStyle(main: session.finding == nil && !hidden(r, i))).disabled(session.finding != nil)
             }.padding(16).frame(maxWidth: 552).fixedSize(horizontal: false, vertical: true)
             MoveList(session: session, review: r, figurines: figurines, ink: ink)
             VStack(spacing: 6) {
@@ -191,14 +177,11 @@ struct ReviewPanel: View {
                 }.padding(.horizontal, 8).padding(.bottom, 8)
             }.frame(maxWidth: 552).frame(maxWidth: .infinity).background(Color.cbRibbon).overlay(alignment: .top) { Color.cbLine.frame(height: 1) }
         }.frame(maxWidth: .infinity)
-        .onChange(of: "\(session.node) \(session.finding?.said ?? "") \(voice)", initial: true) {
-            if !voice { Voice.stop() } else if let f = session.finding { Voice.say(f.said, f.said) } else if let i { let san = session.game.position(at: session.game.nodes[session.node].parent).san(r.entries[i].move); Voice.say("\(i)", Coach.title(r.entries[i].kind, san) + ". " + words(r, i, san)) }
-        }.onDisappear { Voice.stop() }
     }
     /// The better move stays a secret until the reader has had a chance to find it.
     private func hidden(_ r: Review, _ i: Int?) -> Bool { i.map { r.entries[$0].kind.slip && !session.found.contains($0) && session.judged.indices.contains($0) && !session.judged[$0].best.isEmpty } ?? false }
-    private func words(_ r: Review, _ i: Int, _ san: String) -> String { let t = Coach.say(r.entries[i], i, san); return hidden(r, i) ? Session.spoiler(t) : t }
-    private func key(_ t: String, _ i: String, _ on: Bool, _ a: @escaping () -> Void) -> some View { Button(t, systemImage: i, action: a).labelStyle(.iconOnly).buttonStyle(ChunkyStyle()).disabled(!on).help(t) }
+    private func words(_ r: Review, _ i: Int, _ san: String) -> String { let t = Coach.say(r.entries[i], i, san); return hidden(r, i) ? Session.spoiler(t) : session.remarks[i] ?? t }
+    private func key(_ t: String, _ i: String, _ on: Bool, _ a: @escaping () -> Void) -> some View { Button(t, systemImage: i, action: a).labelStyle(.iconOnly).buttonStyle(WideStyle()).disabled(!on).help(t) }
     private func next(_ last: Bool) {
         if last { return show(moves: false) }
         if session.reviewIndex != nil || session.node == 0 { return session.forward() }
@@ -209,7 +192,7 @@ struct ReviewPanel: View {
     }
 }
 
-/// The game in two columns, with a badge on the moves that mattered.
+/// The game in two columns, with the annotator’s signs on the moves that mattered.
 private struct MoveList: View {
     let session: Session, review: Review, figurines: Bool, ink: (Review.Class) -> Color
     private struct Row: Identifiable { let id: Int; var white: Int?, black: Int? }
@@ -225,12 +208,13 @@ private struct MoveList: View {
         func cell(_ i: Int?) -> some View {
             HStack(spacing: 6) {
                 if let i {
-                    let k = review.entries[i].kind, marked = k.key || i == theory
-                    Group { if marked { Badge(kind: k, size: 18) } else { Color.clear } }.frame(width: 18, height: 18)
+                    let k = review.entries[i].kind, last = i == theory
                     Button { session.go(line[i]) } label: {
-                        Text(sans[i]).font(.system(size: 14, weight: .semibold)).foregroundStyle(marked ? ink(k) : .primary).padding(.horizontal, 6).padding(.vertical, 3)
-                            .background(i == here ? Color.accentColor.opacity(0.25) : .clear, in: .rect(cornerRadius: 6)).contentShape(.rect)
-                    }.buttonStyle(.plain).accessibilityLabel("\(sans[i]), \(k.name)")
+                        HStack(spacing: 5) {
+                            Text(sans[i] + k.mark).font(.system(size: 14, weight: k.key ? .semibold : .regular)).foregroundStyle(k.key ? ink(k) : .primary)
+                            if k == .miss || last { Image(systemName: k.icon ?? "").font(.system(size: 10, weight: .semibold)).foregroundStyle(ink(k)).help(last ? "Theory ends here" : k.label) }
+                        }.padding(.horizontal, 7).padding(.vertical, 3).background(i == here ? Color.accentColor.opacity(0.25) : .clear, in: .rect(cornerRadius: 6)).contentShape(.rect)
+                    }.buttonStyle(.plain).accessibilityLabel("\(sans[i]), \(k.label)")
                 }
                 Spacer(minLength: 0)
             }.frame(maxWidth: .infinity)
@@ -240,7 +224,7 @@ private struct MoveList: View {
                 LazyVStack(spacing: 0) {
                     ForEach(rows) { r in
                         HStack(spacing: 4) { Text("\(r.id).").font(.system(size: 13).monospacedDigit()).foregroundStyle(.secondary).frame(width: 34, alignment: .leading); cell(r.white); cell(r.black) }
-                            .padding(.horizontal, 16).frame(height: 32).background(r.id.isMultiple(of: 2) ? Color.primary.opacity(0.035) : .clear)
+                            .padding(.horizontal, 16).frame(height: 28)
                     }
                 }.frame(maxWidth: 552).frame(maxWidth: .infinity)
             }.onChange(of: here, initial: true) { if let here, let r = rows.first(where: { $0.white == here || $0.black == here }) { s.scrollTo(r.id) } }

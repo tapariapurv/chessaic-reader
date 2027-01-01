@@ -1,31 +1,10 @@
-import AVFoundation
 import Charts
 import CBCore
 import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
-// What grows out of the review: the coach's voice, finding the better move, puzzles, progress, opponents by level, endgame practice, sharing.
-
-// MARK: Voice
-@MainActor enum Voice {
-    private static let synth = AVSpeechSynthesizer()
-    private static var last = ""
-    static func say(_ key: String, _ text: String) {
-        guard UserDefaults.standard.bool(forKey: "voice"), key != last else { return }
-        last = key; synth.stopSpeaking(at: .immediate)
-        let u = AVSpeechUtterance(string: spoken(text)); u.voice = AVSpeechSynthesisVoice(language: "en-US"); synth.speak(u)
-    }
-    static func stop() { last = ""; synth.stopSpeaking(at: .immediate) }
-    /// "Nxe5+" becomes "knight takes E 5 check".
-    nonisolated static func spoken(_ s: String) -> String {
-        let s = s.replacingOccurrences(of: "O-O-O", with: "castles long").replacingOccurrences(of: "O-O", with: "castles")
-        return s.replacing(#/\b([KQRBN])?([a-h]?[1-8]?)(x?)([a-h])([1-8])(=[QRBN])?([+#])?/#) { m in
-            let names: [Substring: String] = ["K": "king", "Q": "queen", "R": "rook", "B": "bishop", "N": "knight"]
-            return [m.1.flatMap { names[$0] } ?? "", String(m.2), m.3.isEmpty ? "" : "takes", "\(m.4.uppercased()) \(m.5)", m.6 == nil ? "" : "promotes", m.7 == "+" ? "check" : m.7 == "#" ? "mate" : ""].filter { !$0.isEmpty }.joined(separator: " ")
-        }
-    }
-}
+// What grows out of the review: finding the better move, puzzles, progress, opponents by level, endgame practice, sharing.
 
 // MARK: What the coach remembers
 @MainActor @Observable final class CoachStore {
@@ -106,7 +85,6 @@ import UniformTypeIdentifiers
 // MARK: Finding the better move, in the review
 struct Finding { let index: Int, parent: Int, best: Move, chance: Double; var said = "", good: Bool?, over = false, busy = false }
 
-extension Review.Class { var slip: Bool { [.inaccuracy, .mistake, .miss, .blunder].contains(self) } }
 extension Session {
     /// The coach keeps the better move to itself until it is found or asked for.
     static func spoiler(_ s: String) -> String { s.replacing(#/\s?\S+ was best\.$/#, with: "").replacing(#/ with \S+\.?$/#, with: ".") }
@@ -182,8 +160,8 @@ struct MatchBar: View {
                         Button("Resign") { session.resign() }
                         if session.pondering { ProgressView().controlSize(.small) }
                     } else {
-                        Button("Review This Game") { session.match = nil; session.reviewGame() }.buttonStyle(ChunkyStyle(main: true)).disabled(session.game.mainline.isEmpty)
-                        Button("Play Again") { if session.mayLeave() { session.playLevel(m.level, black: !m.black) } }.buttonStyle(ChunkyStyle())
+                        Button("Review This Game") { session.match = nil; session.reviewGame() }.buttonStyle(WideStyle(main: true)).disabled(session.game.mainline.isEmpty)
+                        Button("Play Again") { if session.mayLeave() { session.playLevel(m.level, black: !m.black) } }.buttonStyle(WideStyle())
                     }
                 }
             }.padding(14).frame(maxWidth: .infinity, alignment: .leading).background(Color.cbIcon.opacity(0.1), in: .rect(cornerRadius: 12)).padding(10)
@@ -297,10 +275,10 @@ struct EndgamePanel: View {
         Text(d.said.isEmpty ? (e.draw ? "Hold the draw" : "Win this") : d.said).font(.system(size: 22, weight: .bold)).foregroundStyle(d.good.map { $0 ? Color.cbGreen : .cbRed } ?? .primary).fixedSize(horizontal: false, vertical: true)
         Text("\(Text(e.name + ".").bold()) \(e.tip)").font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
         VStack(spacing: 10) {
-            if d.slipped { Button("Take It Back") { session.drillBack() }.buttonStyle(ChunkyStyle(main: true)) }
-            if d.good == true, d.over, d.index + 1 < endings.count { Button("Next Endgame") { session.startDrill(d.index + 1) }.buttonStyle(ChunkyStyle(main: true)) }
-            if !d.over { Button("Hint") { session.drillHint() }.buttonStyle(ChunkyStyle()).disabled(d.busy) }
-            HStack(spacing: 10) { Button("Start Again") { session.startDrill(d.index) }.buttonStyle(ChunkyStyle()); Button("All Endgames") { session.leaveDrill() }.buttonStyle(ChunkyStyle()) }
+            if d.slipped { Button("Take It Back") { session.drillBack() }.buttonStyle(WideStyle(main: true)) }
+            if d.good == true, d.over, d.index + 1 < endings.count { Button("Next Endgame") { session.startDrill(d.index + 1) }.buttonStyle(WideStyle(main: true)) }
+            if !d.over { Button("Hint") { session.drillHint() }.buttonStyle(WideStyle()).disabled(d.busy) }
+            HStack(spacing: 10) { Button("Start Again") { session.startDrill(d.index) }.buttonStyle(WideStyle()); Button("All Endgames") { session.leaveDrill() }.buttonStyle(WideStyle()) }
         }.frame(maxWidth: 420)
     }
 }
@@ -346,7 +324,7 @@ struct PuzzlesView: View {
             if finished { Text("\(right) right the first time").font(.system(size: 18, weight: .bold)) }
             Text("Each mistake comes back after 1, 3, 7 and 16 days, until you have solved it five times in a row.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 40) { Fact(value: "\(all.count)", name: "Puzzles"); Fact(value: "\(due.count)", name: "Due now"); Fact(value: "\(all.count { $0.box >= CoachStore.days.count })", name: "Solved for good") }
-            Button(due.isEmpty ? "Nothing Due Today" : "Solve \(due.count)") { right = 0; queue = due; next() }.buttonStyle(ChunkyStyle(main: true)).frame(width: 260).disabled(due.isEmpty)
+            Button(due.isEmpty ? "Nothing Due Today" : "Solve \(due.count)") { right = 0; queue = due; next() }.buttonStyle(WideStyle(main: true)).frame(width: 260).disabled(due.isEmpty)
             Spacer()
         }.padding(28).frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -359,8 +337,8 @@ struct PuzzlesView: View {
                 Text("You played \(z.played) here. Find something better.").font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
                 Text(z.from).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Text(said).font(.system(size: 16, weight: .semibold)).foregroundStyle(good.map { $0 ? Color.cbGreen : .cbRed } ?? .primary).fixedSize(horizontal: false, vertical: true).frame(minHeight: 44, alignment: .topLeading)
-                if over { Button(queue.isEmpty ? "Finish" : "Next") { next() }.buttonStyle(ChunkyStyle(main: true)).keyboardShortcut(.defaultAction) }
-                else { Button("Show the Best Move") { mark(false); hint = start.parseUCI(z.best); said = "The best move is \(hint.map { start.san($0) } ?? z.best)."; good = nil; over = true }.buttonStyle(ChunkyStyle()).disabled(busy); Button("Stop") { now = nil; finished = false }.buttonStyle(.borderless) }
+                if over { Button(queue.isEmpty ? "Finish" : "Next") { next() }.buttonStyle(WideStyle(main: true)).keyboardShortcut(.defaultAction) }
+                else { Button("Show the Best Move") { mark(false); hint = start.parseUCI(z.best); said = "The best move is \(hint.map { start.san($0) } ?? z.best)."; good = nil; over = true }.buttonStyle(WideStyle()).disabled(busy); Button("Stop") { now = nil; finished = false }.buttonStyle(.borderless) }
                 Text("\(queue.count) more").font(.system(size: 12)).foregroundStyle(.secondary)
             }.frame(width: 260, alignment: .leading)
         }.padding(.horizontal, 28).padding(.bottom, 24)
@@ -477,7 +455,7 @@ private struct ShareCard: View {
             line("Game Rating", r.rating(black: false).map(String.init) ?? "–", r.rating(black: true).map(String.init) ?? "–")
             Divider()
             ForEach([Review.Class.brilliant, .great, .best, .inaccuracy, .mistake, .miss, .blunder], id: \.self) { k in
-                HStack { Text("\(r.count(k, black: false))").frame(width: 90); Spacer(); Badge(kind: k, size: 22); Text(k.name).frame(width: 90, alignment: .leading); Spacer(); Text("\(r.count(k, black: true))").frame(width: 90) }.font(.system(size: 16, weight: .semibold))
+                HStack { Text("\(r.count(k, black: false))").frame(width: 90); Spacer(); Badge(kind: k, size: 22); Text(k.label).frame(width: 90, alignment: .leading); Spacer(); Text("\(r.count(k, black: true))").frame(width: 90) }.font(.system(size: 16, weight: .semibold))
             }
             Text("ChessAic Reader").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary).padding(.top, 6)
         }.padding(28).frame(width: 540).background(.white).environment(\.colorScheme, .light)

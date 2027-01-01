@@ -21,5 +21,6 @@
 <key>CFBundleTypeExtensions</key><array><string>exe</string><string>iso</string><string>msi</string><string>dmg</string></array></dict>
 <dict><key>CFBundleTypeName</key><string>Folder or Disc</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>None</string>
 <key>LSItemContentTypes</key><array><string>public.folder</string><string>public.volume</string></array></dict>
-</array>  <key>NSLocalNetworkUsageDescription</key><string>To use a chess engine that runs on another of your computers.</string>
+</array>  <key>NSLocalNetworkUsageDescription</key><string>To use a chess engine or an AI model that runs on another of your computers.</string>
+<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>

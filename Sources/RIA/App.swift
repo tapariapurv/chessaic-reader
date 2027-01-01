@@ -31,6 +31,11 @@ final class Delegate: NSObject, NSApplicationDelegate {
         // ChessBase habits: outside the board and text fields, Ctrl with a letter does what ⌘ with it does.
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
             let r = e.window?.firstResponder, m = e.modifierFlags.intersection([.command, .control, .option])
+            // The arrows step through the game wherever the focus is in its window, short of text, lists and controls that use them.
+            if m.isEmpty, [123, 124, 125, 126, 115, 119].contains(e.keyCode), let w = Go.front, w.window != nil, w.window === e.window, e.window?.attachedSheet == nil, !w.touring,
+               !(r is NSText), !(r is BoardNSView), !(r is NotationText), !(r is NSSlider), !(r is NSSegmentedControl), !((r is NSTableView || r is NSScrollView) && [125, 126].contains(e.keyCode)) {
+                if boardKey(e, w.session) { return nil }
+            }
             guard m == .control, !(r is BoardNSView), !(r is NSText), let c = e.charactersIgnoringModifiers, c.first?.isLetter == true,
                   let k = NSEvent.keyEvent(with: .keyDown, location: e.locationInWindow, modifierFlags: e.modifierFlags.subtracting(.control).union(.command), timestamp: e.timestamp, windowNumber: e.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: e.isARepeat, keyCode: e.keyCode),
                   NSApp.mainMenu?.performKeyEquivalent(with: k) == true else { return e }
@@ -127,6 +132,10 @@ enum Dialog: String, Identifiable { case header, setup, goto, before, after, eng
 @MainActor @Observable final class WindowState {
     static let tabs = ["Notation", "Review", "Table", "Training", "Score sheet", "Openings Book", "Online", "Reference", "Plans", "Monte Carlo", "Endgames"]
     let session = Session()
+    weak var window: NSWindow?
+    let chat = Chat()
+    var chatting = false
+    func toggleChat() { withAnimation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .smooth(duration: 0.25)) { chatting.toggle() } }
     private(set) var model: DatabaseModel?
     var dialog: Dialog?
     var three = false
@@ -287,6 +296,7 @@ struct Commands: SwiftUI.Commands {
             Button(s?.autoplay == true ? "Stop Replay" : "Replay") { s?.autoplay.toggle() }.keyboardShortcut("r").disabled(s == nil)
             Button("Position Setup…") { w?.dialog = .setup }.keyboardShortcut("u").disabled(s == nil)
             Divider()
+            Toggle("Assistant", isOn: Binding { w?.chatting == true } set: { _ in w?.toggleChat() }).keyboardShortcut("j").disabled(w == nil)
             Button("Game Review") { s?.reviewGame() }.keyboardShortcut("r", modifiers: [.command, .shift]).disabled(s == nil || s?.analysis != nil)
             Toggle("Best Move Arrows", isOn: Binding { s?.hints == true } set: { s?.hints = $0 }).keyboardShortcut("b", modifiers: [.command, .shift]).disabled(s == nil)
             Button("Full Analysis") { s?.analyseGame(ms: 500) }.keyboardShortcut("a", modifiers: [.command, .shift]).disabled(s == nil || s?.analysis != nil)

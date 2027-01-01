@@ -144,6 +144,7 @@ func filter(_ j: J) -> ReferenceFilter {
 
 final class Doc {
     var g: Game, undo: [Game] = [], redo: [Game] = [], edited = false, db: String?, index: Int?
+    var review: Review?, tasks: [Brief.Task] = []   // the last review, and the moves of it that deserve a comment
     init(_ g: Game) { self.g = g }
     func change(_ f: (inout Game) -> Void) { undo.append(g); redo = []; if undo.count > 200 { undo.removeFirst() }; f(&g); edited = true }
 }
@@ -266,7 +267,7 @@ func edit(_ j: J) throws -> J {
     case "review":
         let v = verdicts(j), book = (try? OpeningBook(URL(fileURLWithPath: j.s("path"))))?.length(d.g.mainline.map { d.g.nodes[$0].move }, from: d.g.start) ?? 0; var r: Review?
         d.change { r = $0.review(v, book: book) }; at = find(line, in: d.g)
-        var s = state(d, at: at); if let r { s["review"] = json(r, d.g) }
+        var s = state(d, at: at); if let r { s["review"] = json(r, d.g); d.review = r; d.tasks = Brief.tasks(d.g, r, v) }
         return s
     default: break
     }
@@ -274,7 +275,7 @@ func edit(_ j: J) throws -> J {
 }
 func verdicts(_ j: J) -> [MoveVerdict] {
     (j["verdicts"] as? [J] ?? []).map { v in
-        MoveVerdict(cp: v.i("cp"), mate: v["mate"] is NSNumber ? v.i("mate") : nil, chance: v["chance"] is NSNumber ? v.d("chance") : winChance(v.i("cp")), depth: v.i("depth"), best: (v["best"] as? [[Int]] ?? []).map { Move($0[0], $0[1], promo: $0[2], castle: $0[3] == 1) })
+        MoveVerdict(cp: v.i("cp"), mate: v["mate"] is NSNumber ? v.i("mate") : nil, chance: v["chance"] is NSNumber ? v.d("chance") : winChance(v.i("cp")), depth: v.i("depth"), best: (v["best"] as? [[Int]] ?? []).map { Move($0[0], $0[1], promo: $0[2], castle: $0[3] == 1) }, second: v["second"] is NSNumber ? v.d("second") : nil)
     }
 }
 func json(_ r: Review, _ g: Game) -> J {
@@ -282,7 +283,7 @@ func json(_ r: Review, _ g: Game) -> J {
     func pair<T>(_ f: (Bool) -> T?) -> [Any] { [false, true].map { f($0) as Any? ?? NSNull() } }
     return ["sum": Coach.sum(r, g), "accuracy": pair { $0 ? r.black : r.white }, "rating": pair { r.rating(black: $0) },
             "phases": Review.Phase.allCases.map { f in ["name": f.rawValue.capitalized, "v": pair { r.accuracy(f, black: $0) }] as J },
-            "kinds": Review.Class.allCases.map { k in ["name": k.name, "symbol": k.symbol, "n": pair { r.count(k, black: $0) }] as J },
+            "kinds": Review.Class.allCases.map { k in ["name": k.label, "mark": k.mark, "n": pair { r.count(k, black: $0) }] as J },
             "entries": r.entries.enumerated().map { i, e -> J in
                 let san = p.san(e.move); p.apply(e.move)
                 return ["u": e.move.uci, "black": e.black, "kind": e.kind.rawValue, "key": e.kind.key, "title": Coach.title(e.kind, san), "say": Coach.say(e, i, san)]
@@ -441,6 +442,16 @@ nonisolated(unsafe) let ops: [String: (J) throws -> Any] = [
         for u in j["moves"] as? [String] ?? [] { guard let m = q.parseUCI(u) else { break }; l.append(m); q.apply(m) }
         return ["s": san(l, from: p), "m": l.map(move), "fen": q.fen] as J
     },
+    // What a language model is told: the facts about a position, and the moves of a review to comment on
+    "named": { j in let d = try doc(j), p = d.g.position(at: j.i("node")); return Brief.named(j.s("q"), p).map { ["u": $0.uci, "fen": p.after($0).fen] } },
+    "facts": { j in
+        let d = try doc(j), n = j.i("node"), p = d.g.position(at: n)
+        func line(_ l: J, _ p: Position) -> Brief.Line { var q = p, m: [Move] = []; for u in l["pv"] as? [String] ?? [] { guard let x = q.parseUCI(u) else { break }; m.append(x); q.apply(x) }; return .init(cp: l.i("cp"), mate: l["mate"] is NSNumber ? l.i("mate") : nil, depth: l.i("depth"), moves: m) }
+        let tried = (j["tried"] as? [J] ?? []).compactMap { t in p.parseUCI(t.s("u")).map { ($0, line(t, p.after($0))) } }
+        return ["system": Brief.system, "text": Brief.facts(d.g, n, lines: (j["lines"] as? [J] ?? []).map { line($0, p) }, tried: tried, review: d.review), "at": n == 0 ? "Starting position" : Brief.text([d.g.nodes[n].move], from: d.g.position(at: d.g.nodes[n].parent))] as J
+    },
+    "tasks": { j in let t = try doc(j).tasks; return ["system": Brief.commentator, "parts": stride(from: 0, to: t.count, by: 6).map { Brief.prompt(Array(t[$0..<min($0 + 6, t.count)])) }] as J },
+    "comments": { j in let t = try doc(j).tasks; return Dictionary(uniqueKeysWithValues: Brief.comments(j.s("answer"), t).map { (String($0), $1) }) },
     "fen": { j in try pos(j).fen },
     "opening": { j in Openings.name(try pos(j)).map { "\($0.eco) \($0.name)" } ?? "" },
     "ideas": { j in let i = Ideas(try pos(j)); return ["white": i.white, "black": i.black, "general": i.general] },

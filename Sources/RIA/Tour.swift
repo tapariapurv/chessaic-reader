@@ -209,7 +209,7 @@ private let find = "Press ⌘K and type what you want to do."
 }
 @MainActor private func boardSteps(_ simple: Bool, _ w: WindowState) -> [Tour.Step] {
     let s = w.session, board = Tour.Step(at: "Board", title: "The board", text: "Drag a piece to move it. The arrow keys go through the game.", click: { let l = s.game.mainline; if !l.isEmpty { s.go(l[min(3, l.count - 1)]) } })
-    let coach = "The coach explains the game, and stops at each mistake so that you can look for the better move."
+    let coach = "The review explains the game, and stops at each mistake so that you can look for the better move."
     let ribbon = { (t: String) in { w.ribbon = t; w.folded = false } }
     if simple {
         return [board, .init(at: "Moves", title: "The moves", text: "Click a move to go to it.", before: { w.notes = true; w.tab = "Notation" }), .init(at: "Review", title: "Review this game", text: coach, click: {}, menu: RIA.simple(w)[1].items),
@@ -221,6 +221,7 @@ private let find = "Press ⌘K and type what you want to do."
             .init(at: "Game Review", title: "Game Review", text: coach, before: ribbon("Analysis")),
             .init(at: "Training", title: "Play", text: "On this tab, choose an opponent of about your strength, then go straight into the review.", click: ribbon("Training")),
             .init(at: "Default Kibitzer", title: "Live analysis", text: "Turn this on and the engine shows its best lines while you look around.", before: ribbon("Home")),
+            .init(at: "Assistant", title: "Assistant", text: "Ask about the position in your own words. It opens beside the board."),
             .init(at: "File", title: "That is the tour", text: "Save and export are in here. So is the Welcome Tour, for whenever you want to see this again.")]
 }
 let sample = "[Event \"Paris\"]\n[White \"Morphy, Paul\"]\n[Black \"Duke Karl\"]\n[Date \"1858.??.??\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0"

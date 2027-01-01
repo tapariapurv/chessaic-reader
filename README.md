@@ -10,6 +10,7 @@ Step by step guides: https://tapariapurv.github.io/chessaic-reader/guides/
 - **Videos**: Windows Media lessons are converted once (on a Mac this needs `brew install ffmpeg`; Windows has it built in) and kept in `~/Library/Application Support/ChessAic Reader/Converted Videos`.
 - **Engines**: Board window > Analysis > Get Engines installs Stockfish, Reckless, PlentyChess, Viridithas or Stormphrax with one click. Any other Mac UCI engine works through Create UCI Engine.
 - **Game Review**: a coach walks you through the game move by move, with an accuracy score and a rating for how each player played that game, every move rated from Brilliant to Blunder, and a grade for the opening, middlegame and endgame, all worked out on your computer.
+- **Assistant**: a chat beside the board about the game and other lines, with the engine's lines behind its answers. Use Ollama, LM Studio, your own address, or your own key for Claude, OpenAI, Gemini, Mistral, Grok, DeepSeek, Groq or OpenRouter. On a Mac, Apple's own model works too
 - **Simple or advanced**: a simple view with four large buttons, or every tool in a ribbon, each with a guided tour. Find any command with Cmd+K (Windows: Ctrl+K).
 - **Practice**: puzzles from your own mistakes, endgames, opponents of a chosen strength, and a page that shows your progress.
 - **Ready-made repertoires**: 24 common openings for White and Black to get as databases, edit and train.

@@ -10,7 +10,7 @@ struct BoardWindow: View {
     var body: some View {
         BoardBody(w: w).frame(minWidth: 820, minHeight: 560).modifier(Chrome(w: w))
             .onAppear { w.begin(request); if request?.level != nil || request?.tour != nil || request?.review != nil { request?.level = nil; request?.tour = nil; request?.review = nil } }.onDisappear { _ = w.session.mayLeave(cancel: false); w.session.end() }
-            .onChange(of: active) { if active == .key { Go.front = w } }
+            .onChange(of: active) { if active == .key { Go.front = w; w.window = NSApp.keyWindow } }
             .onChange(of: w.shown) { if let s = w.shown { request = s } else if request?.index != nil || request?.video != nil { request = BoardRequest(new: UUID()) } }
             .focusedSceneValue(\.window, w)
     }
@@ -40,7 +40,7 @@ private struct BoardBody: View {
         VStack(spacing: 0) {
             Ribbon(title: title, tabs: ["Home", "Analysis", "Board", "Training", "View"], tab: $w.ribbon, folded: $w.folded, board: w) {
                 Quick(Act("Database Window", "cylinder.split.1x2") { Go.database() }); Quick(Act("Save", "square.and.arrow.down", on: s.hasContent) { s.save() })
-                Quick(Act("Undo", "arrow.uturn.backward", on: s.canUndo) { s.undoEdit() }); Quick(Act("Redo", "arrow.uturn.forward", on: s.canRedo) { s.redoEdit() })
+                Quick(Act("Undo", "arrow.uturn.backward", on: s.canUndo) { s.undoEdit() }); Quick(Act("Redo", "arrow.uturn.forward", on: s.canRedo) { s.redoEdit() }); Quick(Act("Assistant", "sparkles", lit: w.chatting) { w.toggleChat() }).tour("Assistant")
             } file: {
                 Button("Welcome Tour") { Tour.start() }; Divider()
                 Button("New Game") { w.new() }; Button("Open Database…") { choose(install: false) }; Button("Save") { s.save() }; Button("Game Data…") { w.dialog = .header }; Divider()
@@ -49,10 +49,10 @@ private struct BoardBody: View {
             } content: {
                 switch w.ribbon { case "Analysis": analysis; case "Board": board; case "Training": training; case "View": view; default: home }
             }
-            Group {
+            HStack(spacing: 0) { Group {
                 if let t = s.text { GuideView(text: t, folder: (s.database ?? w.model)?.id.deletingLastPathComponent() ?? .homeDirectory) { w.follow($0) }.pane() }
                 else if w.notes { Split(across: true, at: $w.side) { table.pane().padding(.trailing, 2) } b: { right.padding(.leading, 2) } } else { table.pane() }
-            }.padding(.horizontal, 8)
+            }; if w.chatting { ChatSide(w: w).transition(still ? .opacity : .move(edge: .trailing)) } }.padding(.horizontal, 8).clipped()
             StatusBar {
                 let h = s.game.header
                 Text(s.text != nil ? "Text" : h.eco.isEmpty ? (s.position.black ? "Black to move" : "White to move") : "\(h.eco)  \(openingName(h.eco))"); Spacer()
@@ -105,6 +105,7 @@ private struct BoardBody: View {
                 Big(Act("Game Review", "checkmark.seal.fill", .cbGreen) { s.reviewGame() }).tour("Game Review")
                 BigMenu(title: "Full Analysis", icon: "chart.xyaxis.line", tint: .cbRed) { Button("Quick, ¼ second a move") { s.analyseGame(ms: 250) }; Button("Normal, 1 second a move") { s.analyseGame(ms: 1000) }; Button("Deep, 5 seconds a move") { s.analyseGame(ms: 5000) } }
             }
+            Big(Act("Assistant", "sparkles", .cbGold, lit: w.chatting) { w.toggleChat() }).tour("Assistant")
             Switches { Toggle("Evaluation Graph", isOn: $s.graph); Toggle("Evaluation Bar", isOn: $s.bar); Toggle("Best Move Arrows", isOn: $s.hints).help("Blue: the best move now. Orange: the other side’s best answer.") }
         }
         Group_("Position") {

@@ -124,7 +124,7 @@ struct Ribbon<Q: View, F: View, C: View>: View {
 struct Quick: View {
     let a: Act
     init(_ a: Act) { self.a = a }
-    var body: some View { Button(action: a.run) { Image(systemName: a.icon).font(.system(size: 13)).frame(width: 26, height: 24).contentShape(.rect) }.buttonStyle(RibbonStyle(lit: false)).disabled(!a.on).help(a.id).accessibilityLabel(a.id) }
+    var body: some View { Button(action: a.run) { Image(systemName: a.icon).font(.system(size: 13)).frame(width: 26, height: 24).contentShape(.rect) }.buttonStyle(RibbonStyle(lit: a.lit)).disabled(!a.on).help(a.id).accessibilityLabel(a.id) }
 }
 private struct HelpButton: View {
     @State private var show = false

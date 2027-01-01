@@ -39,10 +39,15 @@ async function Engine(id, options = {}) {
   } catch (e) { E.close(); throw e }
   return E
 }
-/** Judges many positions with several one-core engines side by side. step(done) → true stops. */
-async function judge(fens, ms, step) {
-  const n = clamp(Math.floor(await A.cores() / 2), 1, Math.min(6, fens.length)), out = Array(fens.length); let at = 0, done = 0, stop = false
+/** Judges many positions with several one-core engines side by side. step(done) → true stops. close: two lines each, and a longer second look wherever the game seems to turn. */
+async function judge(fens, ms, step, close) {
+  const n = clamp(Math.floor(await A.cores() / 2), 1, Math.min(6, fens.length)), out = Array(fens.length); let stop = false
   const team = await Promise.all(Array.from({ length: n }, () => Engine(null, { threads: 1, hash: 64 })))
-  try { await Promise.all(team.map(async e => { while (at < fens.length && !stop) { const i = at++, v = await e.go({ fen: fens[i], ms }); if (!v) return; if (v.move) v.best = (await core('line', { fen: fens[i], moves: v.pv.slice(0, 8) })).m; out[i] = v; if (step?.(++done / fens.length)) stop = true } })) } finally { team.forEach(e => e.close()) }
+  const look = (l, ms, from, part) => { let at = 0, done = 0; return Promise.all(team.map(async e => { while (at < l.length && !stop) { const i = l[at++], v = await e.go({ fen: fens[i], ms, lines: close ? 2 : 1 }); if (!v) return; if (!out[i] || v.depth >= out[i].depth || v.mate != null) { if (v.move) v.best = (await core('line', { fen: fens[i], moves: v.pv.slice(0, 8) })).m; if (v.lines[1]) v.second = wins(v.lines[1]); out[i] = v } if (step?.(from + part * ++done / l.length)) stop = true } })) }
+  try {
+    await look(fens.map((_, i) => i), ms, 0, close ? .7 : 1)
+    const again = close && !stop && out.every(Boolean) ? [...new Set(out.flatMap((v, i) => i && Math.abs(wins(v) - wins(out[i - 1])) >= .05 ? [i - 1, i] : []))] : []
+    if (again.length) await look(again, ms * 4, .7, .3)   // a slip has to hold up before it is called one
+  } finally { team.forEach(e => e.close()) }
   if (stop) throw new Error('cancelled'); return out
 }

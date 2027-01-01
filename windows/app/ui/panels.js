@@ -7,7 +7,9 @@ const facts = l => h('div.tiles', l.map(([t, v]) => h('div.tile', h('b', v), t))
 /** A line through values from 0 to 1, with a dot where a move mattered. */
 const graph = (v, at, pick, tall, dots) => { const W = 600, H = 120, n = Math.max(1, v.length - 1), x = i => i / n * W, d = v.map((y, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${(H - y * H).toFixed(1)}`).join(''); return h('div.graph', { style: `height:${tall}px`, onclick: e => { const r = e.currentTarget.getBoundingClientRect(); pick(Math.round((e.clientX - r.left) / r.width * n)) } }, h('div', { html: `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><path d="${d}L${W} ${H}L0 ${H}Z" fill="#f4f4f2"/><path d="M0 ${H / 2}H${W}" stroke="#8888" /><path d="M${x(at)} 0V${H}" stroke="${HUE.b}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>` }), dots.map(([i, k]) => h('i', { style: `left:${i / n * 100}%;top:${(1 - v[i]) * 100}%;background:${KIND[k]}` }))) }
 /** The colours of the classes of a review, and the order they are listed in. */
-const KIND = ['#0f9d94', '#3f78b5', '#4b8f2f', '#5f9a45', '#6f8f62', '#b98400', '#d9731a', '#d6504a', '#b71c1c', '#a07850'], KINDS = [0, 1, 9, 2, 3, 4, 5, 6, 7, 8]
+const KIND = ['#0f9d94', '#3f78b5', '#4b8f2f', '#5f9a45', '#6f8f62', '#b98400', '#d9731a', '#d6504a', '#b71c1c', '#a07850'], KINDS = [0, 1, 9, 2, 3, 4, 5, 6, 7, 8], KICON = { 2: 'seal', 3: 'check', 4: 'dot', 7: 'miss', 9: 'book' }
+/** Figurines for the moves inside a sentence. */
+const figs = s => s.replace(/\b[KQRBN](?=[a-h]?[1-8]?x?[a-h][1-8])/g, fig)
 
 function columns(sheet) {
   return (X, el) => {
@@ -77,18 +79,17 @@ const PANELS = {
     return { async update() { const r = await core('ideas', { fen: X.fen() }), ul = (t, l) => l.length ? h('div', h('h2', t), h('ul', l.map(s => h('li', { style: 'margin:7px 0;line-height:1.5' }, fig(s))))) : null; b.replaceChildren(h('h1', 'What to play for'), ul('The position', r.general) || '', ul('White', r.white) || '', ul('Black', r.black) || '') } }
   },
 
-  // The game looked back on: first the summary, then move by move with the coach. What he says comes from the core.
+  // The game looked back on: first the summary, then move by move. The words come from the core, and from the reader's language model when there is one.
   Review(X, el) {
     const b = h('div.rv'); el.append(b); let was
-    const badge = (r, k, s = 20) => h('span.bdg', { style: `width:${s}px;height:${s}px;font-size:${s * .55}px;background:${KIND[k]}`, 'aria-hidden': 'true' }, k === 9 ? icon('book') : r.kinds[k].symbol)
-    const speech = (...l) => h('div.speech', h('div.coach', { html: pieceSVG(3, 'Classic'), 'aria-hidden': 'true' }), h('div.bubble', l))
-    const chunky = (t, f, o = {}) => h('button.chunky', { type: 'button', onclick: () => attempt(f), 'data-k': o.k, title: o.tip, 'aria-label': o.tip, disabled: o.off, className: 'chunky' + (o.main ? ' main' : '') }, t)
-    const row = (t, l, m, r) => h('div.rrow', h('b', t), h('div', l), h('span.mid', m), h('div', r))
+    const badge = (r, k, s = 20) => h('span.bdg', { style: `width:${s}px;height:${s}px;font-size:${s * .55}px;--k:${KIND[k]}`, 'aria-hidden': 'true' }, KICON[k] ? icon(KICON[k]) : r.kinds[k].mark)
+    const wide = (t, f, o = {}) => h('button', { type: 'button', onclick: () => attempt(f), 'data-k': o.k, title: o.tip, 'aria-label': o.tip, disabled: o.off, className: 'wide' + (o.main ? ' main' : '') }, t)
+    const row = (t, l, m, r) => h('div.rrow', h('span.mid', m), h('span', t), h('div', l), h('div', r))
     const show = walk => { X.walking = walk; draw() }
     const draw = w => {
       const path = X.st.main.filter(i => i), r = X.review?.entries.length === path.length && X.review.entries.every((e, i) => e.u === X.n(path[i]).u) ? X.review : null
-      if (!r) { was = null; return b.replaceChildren(empty('star', 'Review this game', 'See how accurate both players were, which moves decided the game, and what was better.', btn('Start', () => X.reviewGame(), true))) }
-      const at = path.indexOf(X.node); if (X.find && w !== 'find' && w !== 'voice' && X.node !== (X.find.i ? path[X.find.i - 1] : 0)) Finder.stop(X)
+      if (!r) { was = null; return b.replaceChildren(empty('seal', 'Review this game', 'See how accurate both players were, which moves decided the game, and what was better.', btn('Start', () => X.reviewGame(), true))) }
+      const at = path.indexOf(X.node); if (X.find && w !== 'find' && w !== 'remarks' && X.node !== (X.find.i ? path[X.find.i - 1] : 0)) Finder.stop(X)
       if (w === 'node' && X.walking && X.playing && isSlip(r.entries[at]) && !X.found?.has(X.node)) return X.replay()   // the coach stops here
       const focus = b.contains(document.activeElement) && document.activeElement.dataset.k, top = $('.mvs', b)?.scrollTop ?? $('.sum', b)?.scrollTop
       const seek = (d, f) => { const n = path.length, from = at < 0 && d < 0 ? n : at; for (let k = 1; k <= n; k++) { const i = ((from + k * d) % n + n) % n; if (f(r.entries[i])) return X.go(path[i]) } }
@@ -100,34 +101,34 @@ const PANELS = {
       if (focus) $(`[data-k="${focus}"]`, b)?.focus()
     }
     function summary(r, path, seek, line) {
-      const x = X.st.header, two = f => [f(0), f(1)], tile = (v, s) => h('span.plate' + (s ? '.blk' : ''), v == null ? '–' : v)
-      const grade = a => a == null ? h('span.dim', '–') : [badge(r, a >= 95 ? 2 : a >= 88 ? 3 : a >= 78 ? 4 : a >= 65 ? 5 : a >= 50 ? 6 : 8), h('b', Math.round(a))]
+      const x = X.st.header, fig1 = v => v == null ? h('span.dim', '–') : h('b.fig', v), two = (t, f, m) => row(t, f(0), m, f(1))
       const count = (k, s) => { const n = r.kinds[k].n[s]; return h('button.cnt', { type: 'button', disabled: !n, style: `--k:${KIND[k]}`, title: n ? 'Go to the next one' : '', 'aria-label': `${s ? 'Black' : 'White'}, ${r.kinds[k].name}: ${n}`, onclick: () => attempt(async () => { X.walking = true; await seek(1, e => e.kind === k && e.black === !!s); draw() }) }, n) }
-      const line3 = (t, f, m) => { const [a, c] = two(f); return row(t, a, m, c) }
-      speak('sum' + r.sum, r.sum); const who = mySide(x) == null && (x.white || x.black) ? h('div.bar', { style: 'justify-content:center' }, h('span.dim', 'Which side were you?'), ...[x.white || 'White', x.black || 'Black'].map((n, s) => btn(n, async () => { addName(s ? x.black : x.white); await keepReview(X); draw() }))) : null
-      return [h('div.sum', h('div.in', h('div.bar', { style: 'flex-wrap:nowrap;align-items:flex-start' }, h('div.grow', speech(r.sum)), voiceButton()), who, line(80),
-        line3('Players', s => h('div.who', h('span', (s ? x.black : x.white) || (s ? 'Black' : 'White')), h('span.face' + (s ? '.blk' : ''), { html: pieceSVG(s ? 9 : 1, pref('pieces', 'Classic')) }))),
-        h('div', { title: 'How close each side came to the engine’s play, out of 100' }, line3('Accuracy', s => tile(r.accuracy[s]?.toFixed(1), s))), h('hr'),
-        KINDS.map(k => line3(r.kinds[k].name, s => count(k, s), badge(r, k, 22))), h('hr'),
-        h('div', { title: 'The rating each side played at in this game, estimated from accuracy' }, line3('Game Rating', s => tile(r.rating[s], s))), h('hr'),
-        r.phases.map(p => line3(p.name, s => grade(p.v[s]))))),
-        h('div.foot', h('div.in.bar', h('button.btn', { type: 'button', title: 'Review again with more time for each move', onclick: e => { const q = e.currentTarget.getBoundingClientRect(); menu(q.left, q.top - 76, [{ t: '1 second a move', f: () => X.reviewGame(1000) }, { t: '5 seconds a move', f: () => X.reviewGame(5000) }]) } }, 'Look Deeper'), h('button.btn', { type: 'button', onclick: () => attempt(() => shareSummary(X)) }, 'Share'), chunky('Start Review', async () => { X.walking = true; await X.go(path[0]); draw() }, { main: true })))]
+      const who = mySide(x) == null && (x.white || x.black) ? h('div.bar', h('span.dim', 'Which side were you?'), ...[x.white || 'White', x.black || 'Black'].map((n, s) => btn(n, async () => { addName(s ? x.black : x.white); await keepReview(X); draw() }))) : null
+      return [h('div.sum', h('div.in', h('p.say', figs(r.sum)), X.remarking ? h('p.note', icon('spark'), `${aiTitle()} is writing comments on the key moves.`) : X.remarkProblem ? h('p.note.bad', 'No comments from the model: ' + X.remarkProblem) : null, who, line(80),
+        two('', s => h('div.who', h('i' + (s ? '.blk' : '')), h('span', { title: s ? x.black : x.white }, (s ? x.black : x.white) || (s ? 'Black' : 'White')))), h('hr'),
+        h('div', { title: 'How close each side came to the engine’s play, out of 100' }, two('Accuracy', s => fig1(r.accuracy[s]?.toFixed(1)))),
+        h('div', { title: 'The rating each side played at in this game, estimated from accuracy' }, two('Game Rating', s => fig1(r.rating[s]))), h('hr'),
+        KINDS.map(k => two(r.kinds[k].name, s => count(k, s), badge(r, k, 22))), h('hr'),
+        h('div', { title: 'Accuracy in this part of the game' }, r.phases.map(p => two(p.name, s => p.v[s] == null ? h('span.dim', '–') : h('span.num', Math.round(p.v[s]))))))),
+        h('div.foot', h('div.in.bar', h('button.btn', { type: 'button', title: 'Review again with more time for each move', onclick: e => { const q = e.currentTarget.getBoundingClientRect(); menu(q.left, q.top - 76, [{ t: '1 second a move', f: () => X.reviewGame(1000) }, { t: '5 seconds a move', f: () => X.reviewGame(5000) }]) } }, 'Look Deeper'), h('button.btn', { type: 'button', onclick: () => attempt(() => shareSummary(X)) }, 'Share'), wide('Go Through the Moves', async () => { X.walking = true; await X.go(path[0]); draw() }, { main: true })))]
     }
     function walk(r, path, at, seek, line) {
       const e = r.entries[at], last = at === path.length - 1, v = X.verdicts?.[at + 1], theory = r.entries.findLastIndex(k => k.kind === 9)
       const next = () => { if (last) return show(false); if (at >= 0 || !X.node) return X.next(); let i = X.node; while (i && !path.includes(i)) i = X.n(i).p; return X.go(i) }   // out of a sideline: back to where it left the game
-      const cell = i => { if (i == null) return h('div'); const k = r.entries[i], mark = k.key || i === theory; return h('div', h('span.bx', mark ? badge(r, k.kind, 18) : null), h('button.m' + (i === at ? '.cur' : '') + (mark ? '.mk' : ''), { type: 'button', style: `--k:${KIND[k.kind]}`, 'data-k': 'm' + i, 'aria-label': `${X.n(path[i]).s}, ${r.kinds[k.kind].name}`, onclick: () => X.go(path[i]) }, fig(X.n(path[i]).s))) }
+      const cell = i => { if (i == null) return h('div'); const k = r.entries[i], q = r.kinds[k.kind], end = i === theory; return h('div', { style: `--k:${KIND[k.kind]}` }, h('button.m' + (i === at ? '.cur' : '') + (k.key ? '.mk' : ''), { type: 'button', 'data-k': 'm' + i, 'aria-label': `${X.n(path[i]).s}, ${q.name}`, onclick: () => X.go(path[i]) }, fig(X.n(path[i]).s) + q.mark), k.kind === 7 || end ? h('span.sig', { title: end ? 'Theory ends here' : q.name }, icon(KICON[k.kind])) : null) }
       const rows = []; path.forEach((n, i) => { const [w, t] = moveNo(X.n(X.n(n).p).f); if (!w && rows.length) rows.at(-1)[2] = i; else rows.push([parseInt(t), w ? i : null, w ? null : i]) })
-      const key = (i, tip, f, off) => chunky(icon(i), f, { tip, off, k: i }), small = (i, tip, d) => h('button.ib', { type: 'button', title: tip, 'aria-label': tip, 'data-k': tip, onclick: () => attempt(() => seek(d, k => k.key)) }, icon(i))
-      const slip = isSlip(e) && X.verdicts?.[at]?.move && !X.found?.has(path[at]), F = X.find, words = F ? F.say || `Your turn. Find something better than ${X.n(path[F.i]).s}.` : e ? (slip ? spoiler(e.say) : e.say) : ''; if (words) speak((F ? 'f' : 'm') + at + words, F || !e ? words : e.title + '. ' + words)
-      return [h('div.in.talk', h('div.bar', h('button.back', { type: 'button', onclick: () => show(false) }, icon('left'), 'Summary'), h('span', { style: 'flex:1' }), small('left', 'Previous key move', -1), h('span.dim', 'Key Moves'), small('right', 'Next key move', 1), voiceButton(), h('button.ib', { type: 'button', title: 'Share this move as a GIF', 'aria-label': 'Share this move as a GIF', disabled: !e || !!F, onclick: () => attempt(() => shareMoment(X)) }, icon('share'))),
-        h('div', { 'aria-live': 'polite' }, F ? speech(h('div.say', h('b', F.done ? 'The better move' : 'Find a better move')), fig(words)) : e ? speech(h('div.say', { style: `--k:${KIND[e.kind]}` }, badge(r, e.kind, 24), h('b', e.title), v && !e.title.includes('#') ? h('span.ev', evalText(v)) : null), words) : speech(X.node ? 'You’re trying your own idea. Press Next to go back to the game.' : 'Ready when you are. Let’s go through it together.')),
-        F ? F.done ? chunky('Next', () => { const i = F.i; Finder.stop(X); return X.go(path[i + 1] ?? path[i]) }, { main: true, k: 'next' }) : h('div.keys', chunky('Show the Best Move', () => Finder.tell(X, path), { k: 'tell' }), chunky('Back to the Game', () => { const i = F.i; Finder.stop(X); return X.go(path[i]) }, { k: 'leave' }))
-          : slip ? h('div.keys', chunky('Find a Better Move', () => Finder.start(X, path, at), { main: true, k: 'find' }), chunky(last ? 'Finish' : 'Next', next, { k: 'next' })) : chunky(last ? 'Finish' : 'Next', next, { main: true, k: 'next' })),
+      const key = (i, tip, f, off) => wide(icon(i), f, { tip, off, k: i }), small = (i, tip, d) => h('button.ib', { type: 'button', title: tip, 'aria-label': tip, 'data-k': tip, onclick: () => attempt(() => seek(d, k => k.key)) }, icon(i))
+      const slip = isSlip(e) && X.verdicts?.[at]?.move && !X.found?.has(path[at]), F = X.find, q = e && r.kinds[e.kind], n = e && X.n(path[at])
+      return [h('div.in.talk', h('div.bar', h('button.back', { type: 'button', onclick: () => show(false) }, icon('left'), 'Summary'), h('span', { style: 'flex:1' }), small('left', 'Previous key move', -1), h('span.dim', 'Key Moves'), small('right', 'Next key move', 1), h('button.ib', { type: 'button', title: 'Share this move as a GIF', 'aria-label': 'Share this move as a GIF', disabled: !e || !!F, onclick: () => attempt(() => shareMoment(X)) }, icon('share'))),
+        h('div.told', { 'aria-live': 'polite', style: e ? `--k:${KIND[e.kind]}` : '' }, F ? [h('h3', F.done ? 'The better move' : 'Find a better move'), h('p.say', figs(F.say || `Your turn. Find something better than ${X.n(path[F.i]).s}.`))]
+          : e ? [h('div.hl', h('h3' + (e.key ? '.mk' : ''), moveNo(X.n(n.p).f)[1] + fig(n.s) + q.mark), v ? h('span.ev', { title: 'The engine’s evaluation, from White’s side' }, evalText(v)) : null), h('div.lab', badge(r, e.kind), q.name), h('p.say', figs(slip ? spoiler(e.say) : X.remarks?.[at] ?? e.say))]
+          : h('p.say', X.node ? 'This is a line of your own. Next goes back to the game.' : 'Step through the game with Next or the arrow keys.')),
+        F ? F.done ? wide('Next', () => { const i = F.i; Finder.stop(X); return X.go(path[i + 1] ?? path[i]) }, { main: true, k: 'next' }) : h('div.keys', wide('Show the Best Move', () => Finder.tell(X, path), { k: 'tell' }), wide('Back to the Game', () => { const i = F.i; Finder.stop(X); return X.go(path[i]) }, { k: 'leave' }))
+          : slip ? h('div.keys', wide('Find a Better Move', () => Finder.start(X, path, at), { main: true, k: 'find' }), wide(last ? 'Finish' : 'Next', next, { k: 'next' })) : wide(last ? 'Finish' : 'Next', next, { main: true, k: 'next' })),
         h('div.mvs', h('div.in', rows.map(([n, w, k]) => h('div.mrow', h('span.dim', n + '.'), cell(w), cell(k))))),
         h('div.foot', h('div.in', line(60), h('div.keys', key('first', 'To the start', () => X.go(0), !X.node), key('left', 'One move back', X.back, !X.node), key(X.playing ? 'pause' : 'play', X.playing ? 'Stop the replay' : 'Replay', X.replay, last && !X.playing), key('right', 'One move on', X.next, last), key('last', 'To the end', X.end, last))))]
     }
-    return { update: draw, close() { Finder.stop(X); speechSynthesis.cancel() } }
+    return { update: draw, close() { Finder.stop(X) } }
   },
 
   'Monte Carlo'(X, el) {

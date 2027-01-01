@@ -146,9 +146,14 @@ final class BoardNSView: NSView {
         if let b = badge, frozen == nil {
             // In the square's upper outer corner, kept on the board.
             let d = cell * 0.4, r = rect(b.square), o = CGRect(x: min(r.maxX - d * 0.65, all.maxX - d), y: isFlipped ? max(r.minY - d * 0.35, all.minY) : min(r.maxY - d * 0.65, all.maxY - d), width: d, height: d)
-            c.setFillColor(b.kind.hue.cgColor); c.fillEllipse(in: o); c.setStrokeColor(.white); c.setLineWidth(d * 0.07); c.strokeEllipse(in: o)
-            let t = NSAttributedString(string: b.kind.symbol, attributes: [.font: NSFont.systemFont(ofSize: d * 0.55, weight: .heavy), .foregroundColor: NSColor.white]), z = t.size()
-            t.draw(at: CGPoint(x: o.midX - z.width / 2, y: o.midY - z.height / 2))
+            let hue = b.kind.hue, tile = CGPath(roundedRect: o, cornerWidth: d * 0.3, cornerHeight: d * 0.3, transform: nil)
+            c.setFillColor(.white); c.addPath(tile); c.fillPath(); c.setStrokeColor(hue.cgColor); c.setLineWidth(d * 0.07); c.addPath(tile); c.strokePath()
+            if let n = b.kind.icon, let i = NSImage(systemSymbolName: n, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: d * (b.kind == .good ? 0.26 : 0.5), weight: .bold).applying(.init(paletteColors: [hue]))) {
+                i.draw(in: CGRect(x: o.midX - i.size.width / 2, y: o.midY - i.size.height / 2, width: i.size.width, height: i.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            } else {
+                let t = NSAttributedString(string: b.kind.mark, attributes: [.font: NSFont.systemFont(ofSize: d * 0.6, weight: .heavy), .foregroundColor: hue]), z = t.size()
+                t.draw(at: CGPoint(x: o.midX - z.width / 2, y: o.midY - z.height / 2))
+            }
         }
         if let m = marking, m.from != m.to { arrow(c, m.from, m.to, .systemGreen) }
         if let d = drag { Pieces.draw(Int(position.board[d.from]), in: CGRect(x: d.at.x - cell * 0.55, y: d.at.y - cell * 0.55, width: cell * 1.1, height: cell * 1.1), c) }

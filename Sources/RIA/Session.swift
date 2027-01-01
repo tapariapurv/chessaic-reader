@@ -32,6 +32,9 @@ import SwiftUI
     // Full analysis and a game against the engine, see Analysis.swift.
     var analysis: Double?
     var review: Review?
+    var remarks: [Int: String] = [:]             // the model's comments on the key moves
+    var remarker: Task<Void, Never>?
+    var remarkProblem: String?
     var walking = false                          // the review shows the moves, not the summary
     var analyst: Task<Void, Never>?
     var graph = true

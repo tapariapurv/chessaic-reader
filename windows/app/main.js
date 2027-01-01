@@ -330,7 +330,53 @@ const person = async (w, id, photos) => {
 }
 
 const filters = { text: [{ name: 'Texts and web pages', extensions: ['html', 'htm', 'txt', 'md'] }], any: [{ name: 'Chess files', extensions: ['cbh', 'pgn', 'chessaic', 'ctg', 'cbv', 'cbz', 'exe'] }], pgn: [{ name: 'PGN', extensions: ['pgn'] }], games: [{ name: 'Games', extensions: ['pgn', 'zip', '7z'] }], exe: [{ name: 'Chess engines', extensions: ['exe'] }], ctg: [{ name: 'Opening books', extensions: ['ctg'] }] }
+// MARK: The language model, of the reader's choice
+
+const AI = { anthropic: ['Anthropic (Claude)', 'https://api.anthropic.com/v1'], openai: ['OpenAI', 'https://api.openai.com/v1'], gemini: ['Google Gemini', 'https://generativelanguage.googleapis.com/v1beta/openai'], mistral: ['Mistral', 'https://api.mistral.ai/v1'], xai: ['xAI (Grok)', 'https://api.x.ai/v1'], deepseek: ['DeepSeek', 'https://api.deepseek.com/v1'], groq: ['Groq', 'https://api.groq.com/openai/v1'], openrouter: ['OpenRouter', 'https://openrouter.ai/api/v1'], ollama: ['Ollama', 'http://localhost:11434/v1', true], lmstudio: ['LM Studio', 'http://localhost:1234/v1', true], custom: ['Your own address', '', true] }   // true: on a computer of the reader's, so the address can be changed
+const aiJobs = new Map()
+/** Keys are kept encrypted in their own file. The pages learn only whether there is one. */
+const aiKeys = () => { try { return JSON.parse(fs.readFileSync(data('ai-keys.json'), 'utf8')) } catch { return {} } }
+const isPrivate = u => { const s = u.hostname.replace(/^\[|\]$/g, '').toLowerCase(), p = s.split('.').map(Number); return s === 'localhost' || s === '::1' || s.endsWith('.local') || (p.length === 4 && p.every(n => n >= 0 && n < 256) ? p[0] === 10 || p[0] === 127 || p[0] === 192 && p[1] === 168 || p[0] === 172 && p[1] > 15 && p[1] < 32 || p[0] === 100 && p[1] > 63 && p[1] < 128 : !/[.:]/.test(s)) }
+function aiState() {
+  const keys = aiKeys(), id = AI[settings.ai] ? settings.ai : 'anthropic', [name, url, own] = AI[id], at = own ? settings['ai.url.' + id] ?? url : url, model = settings['ai.model.' + id] || ''; let home = false; try { home = isPrivate(new URL(at)) } catch {}
+  return { id, name, own: !!own, url: at, model, home, key: !!keys[id], reviews: settings['ai.reviews.' + id] ?? true, ready: !!(model && at && (own || keys[id])), services: Object.entries(AI).map(([k, v]) => [k, v[0]]) }
+}
+async function aiFetch(where, body, signal) {
+  const s = aiState(), c = aiKeys()[s.id]; let u, key = ''; try { u = new URL(s.url.trim().replace(/\/+$/, '') + where) } catch {}
+  if (!u || !/^https?:$/.test(u.protocol)) fail('The address should look like http://localhost:11434/v1.')
+  if (u.protocol !== 'https:' && !isPrivate(u)) fail('Use an https address for a model outside your own network.')
+  if (c) try { key = safeStorage.decryptString(Buffer.from(c, 'base64')) } catch { fail('Enter the key again.') }
+  let r; try { r = await fetch(u, { method: body ? 'POST' : 'GET', redirect: 'error', signal, headers: { ...body && { 'Content-Type': 'application/json' }, ...s.id === 'anthropic' ? { 'x-api-key': key, 'anthropic-version': '2023-06-01' } : key && { Authorization: 'Bearer ' + key } }, body: body && JSON.stringify(body) }) }   // a key goes to the address it was given for, never on to another
+  catch (e) { if (signal?.aborted) fail('cancelled'); fail(s.own ? `Nothing answers at ${s.url}. Is ${s.id === 'custom' ? 'the server' : s.name} running?` : `${s.name} cannot be reached. Check the internet connection.`) }
+  if (!r.ok) { let t; try { const e = JSON.parse(await r.text()); t = (Array.isArray(e) ? e[0] : e).error } catch {} t = t?.message ?? t; fail(r.status === 401 || r.status === 403 ? `${s.name} did not accept the key.` : typeof t === 'string' ? t.slice(0, 300) : `${s.name} answered with error ${r.status}.`) }
+  return r
+}
+/** What the service has; models that do not write are left out. */
+async function aiModels() {
+  const s = aiState(), l = ((await (await aiFetch('/models', null, AbortSignal.timeout(20000))).json()).data || []).map(m => String(m.id)).filter(m => !/embed|whisper|tts|dall-e|image|moderation|audio|realtime|transcribe|sora|veo|imagen/i.test(m)).sort()
+  if (!l.length) fail('No models there yet.'); if (!s.model && s.own && aiState().id === s.id) set('ai.model.' + s.id, l[0]); return l
+}
+/** talk: [{mine, text}]. The answer so far goes to the window as it comes. */
+async function aiAsk(w, id, system, talk) {
+  const s = aiState(), claude = s.id === 'anthropic', stop = new AbortController(), said = talk.map(t => ({ role: t.mine ? 'user' : 'assistant', content: t.text })), clean = t => t.replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trim(); let all = '', rest = ''
+  aiJobs.set(id, stop); const timer = setTimeout(() => stop.abort(), 300000)
+  try {
+    const r = await aiFetch(claude ? '/messages' : '/chat/completions', { model: s.model, stream: true, ...claude ? { system, max_tokens: 8000, messages: said } : { messages: [{ role: 'system', content: system }, ...said] } }, stop.signal), d = new TextDecoder()
+    for await (const b of r.body) {
+      if (w.isDestroyed()) stop.abort(); const l = (rest + d.decode(b, { stream: true })).split('\n'); rest = l.pop(); const was = all
+      for (const t of l) { if (!t.startsWith('data:')) continue; let j; try { j = JSON.parse(t.slice(5)) } catch { continue } if (j.error) fail(String(j.error.message ?? j.error).slice(0, 300)); all += (claude ? j.delta?.text : j.choices?.[0]?.delta?.content) || '' }
+      if (all !== was) send(w, 'ai', { id, text: clean(all) })
+    }
+  } catch (e) { if (stop.signal.aborted) fail('cancelled'); throw e } finally { clearTimeout(timer); aiJobs.delete(id) }
+  return clean(all) || fail(`${s.model} gave no answer.`)
+}
+function aiKey(w, key) {
+  const { id } = aiState(), k = aiKeys(); key = key.trim(); if (key && !safeStorage.isEncryptionAvailable()) fail('This computer cannot keep a key safely.')
+  if (key) k[id] = safeStorage.encryptString(key).toString('base64'); else delete k[id]; writeSafely(data('ai-keys.json'), JSON.stringify(k))
+}
+
 const calls = {
+  ai: aiState, aiModels, aiAsk, aiKey, aiStop: (w, id) => aiJobs.get(id)?.abort(),
   core, settings: () => settings, set: (w, k, v) => set(k, v), openWindow: (w, k, a) => { openWindow(k, a) }, cancel: (w, op) => { live.cancel(op + w.id); heavy.cancel(op + w.id) },
   fide, fideGet, person,
   online: onlineState, onlineGet, onlineAdd, onlineAuto: (w, on) => set('onlineAuto', on),

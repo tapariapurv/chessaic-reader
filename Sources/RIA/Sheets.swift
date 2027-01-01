@@ -147,9 +147,10 @@ struct SettingsView: View {
     @AppStorage("engine") private var engine = ""
     @AppStorage("threads") private var threads = 0
     @AppStorage("appearance") private var appearance = ""
+    @AppStorage("settingsTab") private var tab = "board"
     var body: some View {
-        TabView {
-            Tab("Board", systemImage: "checkerboard.rectangle") {
+        TabView(selection: $tab) {
+            Tab("Board", systemImage: "checkerboard.rectangle", value: "board") {
                 Form {
                     Picker("Colours", selection: $board) { ForEach(boardThemes, id: \.name) { Text($0.name).tag($0.name) } }
                     Picker("Pieces", selection: $pieces) { ForEach(PieceArt.styles, id: \.name) { Text($0.name).tag($0.name) } }
@@ -158,14 +159,14 @@ struct SettingsView: View {
                     Picker("Appearance", selection: $appearance) { Text("System").tag(""); Text("Light").tag("light"); Text("Dark").tag("dark") }
                 }.formStyle(.grouped)
             }
-            Tab("Notation", systemImage: "text.alignleft") {
+            Tab("Notation", systemImage: "text.alignleft", value: "notation") {
                 Form {
                     Toggle("Figurine notation", isOn: $figurines)
                     Picker("Comment language", selection: $language) { ForEach(languageNames, id: \.0) { Text($0.1).tag($0.0) } }
                     Slider(value: $size, in: 11...22, step: 1) { Text("Text size") }
                 }.formStyle(.grouped)
             }
-            Tab("Engine", systemImage: "cpu") {
+            Tab("Engine", systemImage: "cpu", value: "engine") {
                 Form {
                     ForEach(EngineItem.all) { EngineRow(item: $0) }
                     LabeledContent("Default engine") { HStack { Text(Engine.path.map { EngineStore.shared.name($0) } ?? "None").foregroundStyle(.secondary); Button("Choose…", action: choose) } }
@@ -174,6 +175,7 @@ struct SettingsView: View {
                     Section("Endgame Tables") { TableRows() }
                 }.formStyle(.grouped)
             }
+            Tab("AI", systemImage: "sparkles", value: "ai") { AISettings() }
         }.frame(width: 560).fixedSize(horizontal: false, vertical: true)
     }
     private func choose() {

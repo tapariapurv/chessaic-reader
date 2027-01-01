@@ -5,13 +5,18 @@ public struct Review: Sendable {
     public enum Class: Int, CaseIterable, Sendable {
         case brilliant, great, best, excellent, good, inaccuracy, mistake, miss, blunder, book
         public var name: String { "\(self)".capitalized }
+        /// As it is shown; `name` is what saved games hold.
+        public var label: String { self == .book ? "Theory" : self == .miss ? "Missed Chance" : name }
+        /// The annotator's sign behind the move.
+        public var mark: String { ["!!", "!", "", "", "", "?!", "?", "", "??", ""][rawValue] }
+        public var slip: Bool { [.inaccuracy, .mistake, .miss, .blunder].contains(self) }
         public var symbol: String { ["!!", "!", "★", "✓", "✓", "?!", "?", "✕", "??", "≡"][rawValue] }
         /// Worth a stop when walking through the game.
         public var key: Bool { self != .book && (self < .best || self > .good) }
         static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
         static func > (a: Self, b: Self) -> Bool { b < a }
     }
-    public struct Entry: Sendable { public let move: Move, black: Bool, kind: Class, accuracy: Double, note: String, phase: Phase; let written: Bool }
+    public struct Entry: Sendable { public let move: Move, black: Bool, kind: Class, accuracy: Double, note: String, phase: Phase, insight: String; let written: Bool }
     public enum Phase: String, CaseIterable, Sendable { case opening, middlegame, endgame }
     public let start: Position, entries: [Entry], white: Double?, black: Double?
 
@@ -29,11 +34,13 @@ public struct Review: Sendable {
 
             var kind: Class = top == m || mated ? .best : loss < 0.02 ? .excellent : loss < 0.05 ? .good : loss < 0.10 ? .inaccuracy : loss < 0.15 ? .mistake : .blunder
             if i < book, loss < 0.10 { kind = .book }
-            var offered: Int?
+            var offered: Int?, alone = false
             if kind == .best, !only, !mated, !p.inCheck, !m.isNull {
                 if had < 0.9, has >= 0.5 { offered = (0..<64).first { value(q.at($0)) >= 3 && q.gain(on: $0) - taken >= 2 } }
                 if offered != nil { kind = .brilliant }
                 else if before >= 0.10, p.gain(on: Int(m.to)) < 1 { kind = .great }
+                // Everything else was clearly worse, and it was no simple taking back.
+                else if let alt = a.second, had - mine(alt) >= 0.15, has >= 0.35, has < 0.97, p.gain(on: Int(m.to)) < 1, i == 0 || moves[i - 1].to != m.to { kind = .great; alone = true }
             }
             // The opponent slipped and this move gives it back.
             if loss >= 0.10, before >= 0.10, has >= had - before - 0.05 { kind = .miss }
@@ -43,7 +50,7 @@ public struct Review: Sendable {
             case _ where mated: say = ["Checkmate."]
             case .book: say = ["Known theory."]
             case .brilliant: say = ["Offers the \(piece(q.at(offered!))) on \(squareName(offered!)), and it works."]
-            case .great: say = ["The right answer to the slip before it."]
+            case .great: say = [alone ? "The only move that \(has >= 0.6 ? "keeps the advantage" : "holds")." : "The right answer to the slip before it."]
             case .best: say = [only ? "The only legal move." : mateAfter > 0 ? "Leads to mate in \(mateAfter)." : "The engine’s first choice."]
             default:
                 if mateBefore > 0, mateAfter <= 0, let better { say = ["There was mate in \(mateBefore) with \(better)."]; missedMate = true; break }
@@ -58,7 +65,7 @@ public struct Review: Sendable {
             // Lichess's published curve, on the winning chances in per cent.
             let acc = loss == 0 ? 100 : min(100, max(0, 103.1668100711649 * exp(-4.354415386753951 * loss) - 3.166924740191411 + 1))
             let army = (0..<64).reduce(0) { let x = p.at($1); return $0 + (x & 7 == 6 ? 0 : value(x)) }   // both sides, without pawns
-            list.append(Entry(move: m, black: p.black, kind: kind, accuracy: acc, note: say.joined(separator: " "), phase: army <= 26 ? .endgame : i < 20 ? .opening : .middlegame, written: kind.key || missedMate))
+            list.append(Entry(move: m, black: p.black, kind: kind, accuracy: acc, note: say.joined(separator: " "), phase: army <= 26 ? .endgame : i < 20 ? .opening : .middlegame, insight: insight(p, m), written: kind.key || missedMate))
             before = loss; p = q
         }
         // Moves in sharp stretches weigh more: the spread of the chances in a window around each.
@@ -109,7 +116,7 @@ extension Position {
 
 extension Game {
     /// Exactly the sentences a review writes: a saved file joins them with the reader's own comment, which has to stay.
-    private static let written = try! NSRegularExpression(pattern: #"\s*Review: (accuracy( (White|Black) [\d.]+,?)+\.|(\#(Review.Class.allCases.map(\.name).joined(separator: "|")))\.( (Offers the \w+ on \w\d, and it works\.|The right answer to the slip before it\.|There was mate in \d+ with \S+\.|Allows mate in \d+\.|Leaves the \w+ on \w\d open to \S+\.|Passes up a (free \w+|chance to win material)\.|It turns an? \w+ position into an? \w+ one\.|\S+ was best\.))*)"#)
+    private static let written = try! NSRegularExpression(pattern: #"\s*Review: (accuracy( (White|Black) [\d.]+,?)+\.|(\#(Review.Class.allCases.map(\.name).joined(separator: "|")))\.( (Offers the \w+ on \w\d, and it works\.|The right answer to the slip before it\.|The only move that (holds|keeps the advantage)\.|There was mate in \d+ with \S+\.|Allows mate in \d+\.|Leaves the \w+ on \w\d open to \S+\.|Passes up a (free \w+|chance to win material)\.|It turns an? \w+ position into an? \w+ one\.|\S+ was best\.))*)"#)
     /// Annotates the main line from an engine pass: marks, better lines, evaluations and written notes. A second review replaces the notes of the first.
     public mutating func review(_ v: [MoveVerdict], book: Int = 0) -> Review? {
         let line = mainline
@@ -141,48 +148,26 @@ extension Game {
     }
 }
 
-/// What the coach says. The facts come from the review; the voice is his.
+/// The review in an annotator's words.
 public enum Coach {
-    private static let openers: [Review.Class: [String]] = [
-        .brilliant: ["Wow. I had to look twice!", "Now that is a move to show your friends.", "Courage and calculation in one move."],
-        .great: ["Sharp eyes!", "That is how you punish a slip.", "Exactly the moment to be precise."],
-        .best: ["Spot on.", "I would have played the same.", "Clean and strong.", "Nothing to add here.", "Textbook."],
-        .excellent: ["Very nice.", "A fine move.", "Good instincts.", "That keeps everything under control."],
-        .good: ["Solid enough.", "No harm done.", "A sensible move."],
-        .inaccuracy: ["Hmm, a little loose.", "Not quite the most precise.", "Close, but there was more here."],
-        .mistake: ["Careful!", "This one hurts a bit.", "Take another look at this position."],
-        .miss: ["Oh, a chance slipped by!", "The door was open for a moment.", "The other side slipped, and it went unpunished."],
-        .blunder: ["Ouch.", "This is the kind of move we learn the most from.", "Oh no. Always check what the other side can do next."],
-        .book: ["Still on the well-known path.", "Masters have been here many times.", "Theory so far, and good theory.", "A tried and tested move."],
-    ]
     private static let first = [
-        "e4": "Ah, the classic. It claims the center and opens lines for the bishop and queen.", "d4": "Solid and ambitious. The queen already guards that pawn.",
-        "c4": "The English! It fights for the center from the side.", "Nf3": "Flexible. The knight comes out and the plans stay hidden.",
-        "e5": "Meeting it head-on: an equal share of the center.", "c5": "A fight from move one, and no symmetry.", "e6": "Modest, but a very sturdy setup.",
-        "c6": "A solid base for the center.", "d5": "Straight into the center.", "Nf6": "Developing and eyeing the center at once.",
+        "e4": "Takes the centre and opens lines for the bishop and the queen.", "d4": "Takes the centre with a pawn the queen already guards.",
+        "c4": "The English: it fights for the centre from the side.", "Nf3": "Flexible: the knight comes out and the plans stay open.",
+        "e5": "An equal share of the centre.", "c5": "Fights for d4 and avoids symmetry.", "e6": "A sturdy setup that prepares d5.",
+        "c6": "Prepares d5 with a pawn behind it.", "d5": "Goes straight for the centre.", "Nf6": "Develops and watches the centre at once.",
     ]
-    public static func title(_ k: Review.Class, _ san: String) -> String {
-        switch k {
-        case .best: "\(san) is best"
-        case .book: "\(san) is a book move"
-        case .miss: "\(san) is a miss"
-        case .excellent, .inaccuracy: "\(san) is an \(k.name.lowercased()) \(k == .excellent ? "move" : "")".trimmingCharacters(in: .whitespaces)
-        case .mistake, .blunder: "\(san) is a \(k.name.lowercased())"
-        default: "\(san) is a \(k.name.lowercased()) move"
-        }
-    }
+    public static func title(_ k: Review.Class, _ san: String) -> String { "\(san)\(k.mark) \(k.label)" }
     public static func say(_ e: Review.Entry, _ i: Int, _ san: String) -> String {
-        if e.note == "Checkmate." { return "Checkmate! That is how you finish a game." }
         if e.kind == .book, i < 2, let t = first[san] { return t }
-        let l = openers[e.kind] ?? [""], t = l[(i / 2 + i) % l.count]
-        // Nothing new in these: the title already says it.
-        return ["Known theory.", "The engine’s first choice."].contains(e.note) ? t : "\(t) \(e.note)"
+        if e.kind.slip || e.insight.isEmpty { return e.note }
+        // Nothing new in these: the label already says it.
+        return ["Known theory.", "The engine’s first choice."].contains(e.note) ? e.insight : "\(e.insight) \(e.note)"
     }
     public static func sum(_ r: Review, _ g: Game) -> String {
         let h = g.header, w = h.white.isEmpty ? "White" : h.white, b = h.black.isEmpty ? "Black" : h.black
         var s: [String] = []
-        if let x = r.white, let y = r.black { s.append(abs(x - y) < 4 ? (min(x, y) >= 85 ? "A well-played game by both sides!" : "A close fight, with chances for both.") : "\(x > y ? w : b) was the more accurate player here.") }
-        if let i = r.entries.indices.first(where: { r.entries[$0].kind == .brilliant }) { s.append("Don’t miss the brilliant \(name(g, i)).") }
+        if let x = r.white, let y = r.black { s.append(abs(x - y) < 4 ? (min(x, y) >= 85 ? "A well-played game by both sides." : "A close fight, with chances for both.") : "\(x > y ? w : b) was the more accurate player.") }
+        if let i = r.entries.indices.first(where: { r.entries[$0].kind == .brilliant }) { s.append("The highlight is \(name(g, i)).") }
         else if let i = r.entries.indices.filter({ [.mistake, .miss, .blunder].contains(r.entries[$0].kind) }).min(by: { r.entries[$0].accuracy < r.entries[$1].accuracy }) { s.append("The biggest turn came with \(name(g, i)).") }
         return s.joined(separator: " ")
     }

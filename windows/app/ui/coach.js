@@ -1,11 +1,5 @@
-// The coach beyond the review: his voice, sharing, finding the better move, puzzles, progress, practice, endgames, simple mode, search and the tour.
-Object.assign(ICONS, { sound: 'M4 9v6h4l5 4V5L8 9zM16.5 9a4 4 0 010 6M19 6.5a8 8 0 010 11', mute: 'M4 9v6h4l5 4V5L8 9zM17 10l4 4M21 10l-4 4', share: 'M12 15V4M8 8l4-4 4 4M5 12v8h14v-8' })
-
-// ——— Voice
-const sayMove = s => s.replace(/O-O-O/g, 'castles long').replace(/O-O/g, 'castles').replace(/\b([KQRBN])?([a-h]?[1-8]?)(x?)([a-h])([1-8])(=[QRBN])?([+#])?/g, (_, p, from, x, f, r, q, c) => [{ K: 'king', Q: 'queen', R: 'rook', B: 'bishop', N: 'knight' }[p], from, x && 'takes', f.toUpperCase() + ' ' + r, q && 'promotes', { '+': 'check', '#': 'mate' }[c]].filter(Boolean).join(' '))
-let spoken; function speak(key, text) { if (!pref('voice', false) || key === spoken) return; spoken = key; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(sayMove(text)); u.lang = 'en-US'; speechSynthesis.speak(u) }
-const voiceButton = () => { const on = pref('voice', false), t = on ? 'Turn the coach’s voice off' : 'Hear the coach'; return h('button.ib', { type: 'button', title: t, 'aria-label': t, 'data-k': 'voice', onclick: () => { setPref('voice', !on); spoken = null; speechSynthesis.cancel(); X.panel?.update('voice') } }, icon(on ? 'sound' : 'mute')) }
-addEventListener('pagehide', () => speechSynthesis.cancel())
+// The coach beyond the review: sharing, finding the better move, puzzles, progress, practice, endgames, simple mode, search and the tour.
+Object.assign(ICONS, { share: 'M12 15V4M8 8l4-4 4 4M5 12v8h14v-8' })
 
 // ——— What the coach remembers: reviewed games and puzzles
 const DAYS = [0, 1, 3, 7, 16], isDue = p => p.box < DAYS.length && p.due <= Date.now()   // right five times in a row: solved for good
@@ -46,13 +40,15 @@ const saveBytes = async (name, blob) => { const b = new Uint8Array(await blob.ar
 const pieceImages = async () => { const o = {}; await Promise.all([1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14].map(async p => { let s = pieceSVG(p, pref('pieces', 'Classic')); if (!/xmlns=/.test(s)) s = s.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"'); s = s.replace('<svg', '<svg width="160" height="160"'); const i = new Image; i.src = 'data:image/svg+xml,' + encodeURIComponent(s); await i.decode(); o[p] = i })); return o }
 const FONT = '"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif'
 function text(c, s, x, y, size, o = {}) { c.font = `${o.w || 600} ${size}px ${FONT}`; c.fillStyle = o.c || '#f4f5f7'; c.textAlign = o.a || 'left'; c.textBaseline = 'middle'; c.fillText(s, x, y, o.max) }
+/** The symbol of a kind of move, as on the page. */
+function tile(c, r, k, x, y, s) { c.fillStyle = KIND[k]; c.beginPath(); c.roundRect(x - s / 2, y - s / 2, s, s, s * .3); c.fill(); if (!KICON[k]) return text(c, r.kinds[k].mark, x, y + 1, s * .5, { a: 'center', w: 800, c: '#fff' }); c.save(); c.translate(x - s * .29, y - s * .29); c.scale(s * .58 / 24, s * .58 / 24); c.strokeStyle = '#fff'; c.lineWidth = 2.6; c.lineCap = c.lineJoin = 'round'; c.stroke(new Path2D(ICONS[KICON[k]])); c.restore() }
 async function shareSummary(X) {
   const r = X.review, x = X.st.header, W = 1080, H = 1230, k = h('canvas', { width: W, height: H }), c = k.getContext('2d'), im = await pieceImages(), box = (a, b, w, q, f, rad = 24) => { c.fillStyle = f; c.beginPath(); c.roundRect(a, b, w, q, rad); c.fill() }
   c.fillStyle = '#1c1d20'; c.fillRect(0, 0, W, H); box(60, 60, 960, 1090, '#26282c', 36); text(c, 'Game Review', 540, 122, 44, { a: 'center', w: 700 }); text(c, [x.event, x.date?.replace(/\.\?\?/g, ''), x.result].filter(Boolean).join('  ·  '), 540, 172, 24, { a: 'center', c: '#a0a5b0', w: 500, max: 860 })
   const v = X.verdicts?.map(wins); if (v?.length > 1) { c.save(); c.beginPath(); c.roundRect(110, 210, 860, 150, 18); c.clip(); c.fillStyle = '#3a3f47'; c.fillRect(110, 210, 860, 150); c.fillStyle = '#f4f4f2'; c.beginPath(); c.moveTo(110, 360); v.forEach((y, i) => c.lineTo(110 + i / (v.length - 1) * 860, 360 - y * 150)); c.lineTo(970, 360); c.fill(); c.restore() }
   for (const s of [0, 1]) { const m = s ? 800 : 280; box(m - 50, 390, 100, 100, s ? '#c7c7c7' : '#6b6b6b', 20); c.drawImage(im[s ? 9 : 1], m - 42, 398, 84, 84); text(c, (s ? x.black : x.white) || (s ? 'Black' : 'White'), m, 522, 28, { a: 'center', max: 380 }); [[r.accuracy[s]?.toFixed(1) ?? '–', 600], [String(r.rating[s] ?? '–'), 690]].forEach(([t, y]) => { box(m - 70, y - 33, 140, 66, s ? '#333' : '#f5f5f5', 16); text(c, t, m, y, 34, { a: 'center', w: 700, c: s ? '#fff' : '#111' }) }) }
   text(c, 'Accuracy', 540, 600, 25, { a: 'center', c: '#a0a5b0' }); text(c, 'Game Rating', 540, 690, 25, { a: 'center', c: '#a0a5b0' })
-  ;[0, 1, 2, 5, 6, 7, 8].forEach((q, i) => { const y = 780 + i * 51; c.fillStyle = KIND[q]; c.beginPath(); c.arc(420, y, 18, 0, 7); c.fill(); text(c, r.kinds[q].symbol, 420, y + 1, 18, { a: 'center', w: 800, c: '#fff' }); text(c, r.kinds[q].name, 456, y, 26); for (const s of [0, 1]) text(c, String(r.kinds[q].n[s]), s ? 800 : 280, y, 30, { a: 'center', w: 700 }) })
+  ;[0, 1, 2, 5, 6, 7, 8].forEach((q, i) => { const y = 780 + i * 51; tile(c, r, q, 420, y, 36); text(c, r.kinds[q].name, 456, y, 26); for (const s of [0, 1]) text(c, String(r.kinds[q].n[s]), s ? 800 : 280, y, 30, { a: 'center', w: 700 }) })
   text(c, 'ChessAic Reader', 540, 1190, 24, { a: 'center', c: '#a0a5b0' }); await saveBytes(playersOf(x) + '.png', await new Promise(y => k.toBlob(y, 'image/png')))
 }
 /** Frames of one size and their times in hundredths of a second, as a GIF that repeats. */
@@ -76,7 +72,7 @@ async function shareMoment(X) {
     for (let s = 0; s < 64; s++) if (b[s] && !(slide != null && s === from)) c.drawImage(im[b[s]], ...xy(s), Q, Q)
     if (slide != null) { const a = xy(from), z = xy(to); c.drawImage(im[b[from]], a[0] + (z[0] - a[0]) * slide, a[1] + (z[1] - a[1]) * slide, Q, Q) }
     if (arrow) { const [a, z] = [sqOf(arrow), sqOf(arrow.slice(2))].map(s => xy(s).map(p => p + Q / 2)), g = Math.atan2(z[1] - a[1], z[0] - a[0]); c.strokeStyle = c.fillStyle = ARROW.g; c.lineWidth = 11; c.lineCap = 'round'; c.beginPath(); c.moveTo(...a); c.lineTo(z[0] - 24 * Math.cos(g), z[1] - 24 * Math.sin(g)); c.stroke(); c.beginPath(); c.moveTo(...z); for (const q of [-.5, .5]) c.lineTo(z[0] - 34 * Math.cos(g + q), z[1] - 34 * Math.sin(g + q)); c.fill() }
-    if (badge) { const [x, y] = xy(to), p = [clamp(x + Q - 6, 18, S - 18), clamp(y + 6, 18, S - 18)]; c.fillStyle = KIND[e.kind]; c.beginPath(); c.arc(...p, 16, 0, 7); c.fill(); text(c, X.review.kinds[e.kind].symbol, ...p, 16, { a: 'center', w: 800, c: '#fff' }) }
+    if (badge) { const [x, y] = xy(to), p = [clamp(x + Q - 6, 18, S - 18), clamp(y + 6, 18, S - 18)]; tile(c, X.review, e.kind, ...p, 32) }
     c.fillStyle = '#26282c'; c.fillRect(0, S, S, H - S); text(c, label, 18, S + 30, 23, { w: 700, max: S - 36, c: hue }); text(c, playersOf(X.st.header), 18, S + 59, 15, { c: '#a0a5b0', w: 500, max: S - 36 }); frames.push({ t, d: c.getImageData(0, 0, S, H).data })
   }
   const side = was.split(' ')[1] === 'w' ? 'White' : 'Black'; draw(was, 120, { label: side + ' to move' }); for (const t of [.25, .5, .75]) draw(was, 5, { slide: ease(t), label: side + ' to move' }); draw(n.f, 200, { badge: true, label: e.title })
@@ -240,14 +236,15 @@ const TOURS = {
       { before: () => X.show('Notation'), at: () => $('.sym')?.parentElement, t: 'The moves', s: 'Click a move to go to it. Play something else and it is kept as a variation.' },
       { at: byText('.pills button', 'Openings Book'), click: () => X.show('Openings Book'), t: 'Openings Book', s: 'What is played in this position, how often, and how well it does.' },
       { ...ribbonTab('Analysis'), t: 'Analysis', s: 'Everything the engine can tell you about a game is on this tab.' },
-      { before: onTab('Analysis'), at: tool('Game Review'), t: 'Game Review', s: 'The coach explains the game, and stops at each mistake so that you can look for the better move.' },
+      { before: onTab('Analysis'), at: tool('Game Review'), t: 'Game Review', s: 'The review explains the game, and stops at each mistake so that you can look for the better move.' },
+      { at: () => $('.quick [aria-label=Assistant]'), t: 'Assistant', s: 'Ask about the position in your own words. It opens beside the board.' },
       { before: onTab('Training'), at: tool('Play the Engine'), click: press, t: 'Play', s: 'Choose an opponent of about your strength, then go straight into the review.' },
       { before: onTab('Home'), at: tool('Default Engine'), t: 'Live analysis', s: 'Turn this on and the engine shows its best lines while you look around.' },
       { at: byText('.tabs button', 'File'), t: 'That is the tour', s: 'Save and export are in here. So is the Welcome Tour, for whenever you want to see this again.' }],
     simple: () => [
       { at: () => B0(), click: () => X.go(X.st.main.filter(i => i)[4] ?? 0), t: 'The board', s: 'Drag a piece to move it. The arrow keys go through the game.' },
       { before: () => X.show('Notation'), at: () => $('.sym')?.parentElement, t: 'The moves', s: 'Click a move to go to it.' },
-      { at: four('Review'), click: press, t: 'Review this game', s: 'The coach explains the game, and stops at each mistake so that you can look for the better move.' },
+      { at: four('Review'), click: press, t: 'Review this game', s: 'The review explains the game, and stops at each mistake so that you can look for the better move.' },
       { at: four('Tour'), t: 'That is the tour', s: 'Click here whenever you want to see it again.' }]
   }
 }

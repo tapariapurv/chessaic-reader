@@ -6,19 +6,29 @@ import UniformTypeIdentifiers
 let levels: [(name: String, skill: Int)] = [("Beginner", 0), ("Casual", 4), ("Club Player", 9), ("Master", 15), ("Full Strength", 20)]
 
 /// The engine's view of every position of a line; nil when stopped.
-@MainActor func verdicts(_ start: Position, _ moves: [Move], _ e: Engine, ms: Int, _ step: (Double) -> Bool = { _ in true }) async throws -> [MoveVerdict]? {
-    var v: [MoveVerdict] = [], p = start
+@MainActor func verdicts(_ start: Position, _ moves: [Move], _ e: Engine, ms: Int, close: Bool = false, _ step: (Double) -> Bool = { _ in true }) async throws -> [MoveVerdict]? {
+    var v: [MoveVerdict] = [], p = start, all = [start]
+    if close { e.multi = 2 }
+    func look(_ p: Position, _ ms: Int) async throws -> MoveVerdict? {
+        if p.legalMoves().isEmpty { return MoveVerdict(over: p) }
+        let r = await e.think(p, ms: ms)
+        if Task.isCancelled { return nil }
+        guard let m = r.move else { throw CBError(e.problem ?? "The engine gave no answer.") }
+        // Without a score nothing can be said about this move.
+        guard let l = r.line else { throw CBError("The engine gave no evaluation.") }
+        return MoveVerdict(cp: l.cp, mate: l.mate, chance: l.white, depth: l.depth, best: l.pv.isEmpty ? [m] : l.pv, second: close && e.lines.count > 1 ? e.lines[1].white : nil)
+    }
+    let part = close ? 0.7 : 1
     for i in 0...moves.count {
-        if p.legalMoves().isEmpty { v.append(MoveVerdict(over: p)) } else {
-            let r = await e.think(p, ms: ms)
-            if Task.isCancelled { return nil }
-            guard let m = r.move else { throw CBError(e.problem ?? "The engine gave no answer.") }
-            // Without a score nothing can be said about this move.
-            guard let l = r.line else { throw CBError("The engine gave no evaluation.") }
-            v.append(MoveVerdict(cp: l.cp, mate: l.mate, chance: l.white, depth: l.depth, best: l.pv.isEmpty ? [m] : l.pv))
-        }
-        if !step(Double(i + 1) / Double(moves.count + 1)) { return nil }
-        if i < moves.count { p.apply(moves[i]) }
+        guard let x = try await look(p, ms), step(Double(i + 1) / Double(moves.count + 1) * part) else { return nil }
+        v.append(x); if i < moves.count { p.apply(moves[i]); all.append(p) }
+    }
+    guard close else { return v }
+    // A second, longer look wherever the game seemed to turn: a slip has to hold up before it is called one.
+    let turns = moves.indices.filter { abs(v[$0].chance - v[$0 + 1].chance) >= 0.05 }, again = Set(turns + turns.map { $0 + 1 }).sorted()
+    for (n, i) in again.enumerated() {
+        guard let x = try await look(all[i], ms * 4), step(part + (1 - part) * Double(n + 1) / Double(again.count)) else { return nil }
+        if x.depth >= v[i].depth || x.mate != nil { v[i] = x }
     }
     return v
 }
@@ -35,9 +45,9 @@ extension Session {
         analyst = Task { [weak self] in
             defer { e.stop(); self?.analysis = nil; self?.analyst = nil }
             let v: [MoveVerdict]
-            do { guard let r = try await verdicts(start, moves, e, ms: ms, { self?.analysis = $0; return self != nil }) else { return }; v = r } catch { Library.shared.error = error.localizedDescription; return }
+            do { guard let r = try await verdicts(start, moves, e, ms: ms, close: review, { self?.analysis = $0; return self != nil }) else { return }; v = r } catch { Library.shared.error = error.localizedDescription; return }
             guard let self, self.game.start == start, self.game.mainline.map({ self.game.nodes[$0].move }) == moves else { return }
-            if review { var r: Review?; self.change { r = $0.review(v, book: bookLength(start, moves)) }; self.review = r; self.judged = v; self.found = []; self.finding = nil; self.walking = false; if let r { CoachStore.shared.keep(self.game, r, v) } } else { self.change { $0.annotate(v) } }
+            if review { var r: Review?; self.change { r = $0.review(v, book: bookLength(start, moves)) }; self.review = r; self.judged = v; self.found = []; self.finding = nil; self.walking = false; self.remarks = [:]; if let r { CoachStore.shared.keep(self.game, r, v); self.remark(r, v) } } else { self.change { $0.annotate(v) } }
             self.graph = true
         }
     }
