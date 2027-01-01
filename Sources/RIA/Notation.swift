@@ -141,6 +141,9 @@ struct NotationView: NSViewRepresentable {
     }
 }
 
+/// Pieces as figurines or as letters, the reader’s choice, wherever moves are written.
+var showFigurines: Bool { UserDefaults.standard.bool(forKey: "figurines") }
+
 /// ChessBase's keys, on the board and in the notation alike. Its Ctrl shortcuts work with Ctrl here and with Command in the menus.
 @MainActor func boardKey(_ e: NSEvent, _ s: Session) -> Bool {
     let f = e.modifierFlags, shift = f.contains(.shift)

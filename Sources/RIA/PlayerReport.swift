@@ -172,7 +172,7 @@ struct PlayerReportView: View {
                 ForEach(l.prefix(10)) { x in
                     DisclosureGroup {
                         ForEach(x.shared.prefix(6).indices, id: \.self) { i in let y = x.shared[i]
-                            HStack(spacing: 12) { Diagram(position: y.position, flipped: y.position.black).frame(width: 84, height: 84).clipShape(.rect(cornerRadius: 5)); VStack(alignment: .leading) { Text("Both play \(y.position.san(y.move, figurines: true))").fontWeight(.medium); Text(String(format: "%d times here; %.0f %% of others choose it", y.times, y.usual * 100)).foregroundStyle(.secondary) }; Spacer() }.padding(.vertical, 3)
+                            HStack(spacing: 12) { Diagram(position: y.position, flipped: y.position.black).frame(width: 84, height: 84).clipShape(.rect(cornerRadius: 5)); VStack(alignment: .leading) { Text("Both play \(y.position.san(y.move, figurines: showFigurines))").fontWeight(.medium); Text(String(format: "%d times here; %.0f %% of others choose it", y.times, y.usual * 100)).foregroundStyle(.secondary) }; Spacer() }.padding(.vertical, 3)
                         }
                     } label: {
                         HStack { Text(x.name).fontWeight(.medium).frame(width: 220, alignment: .leading); GeometryReader { g in Capsule().fill(Color.cbIcon).frame(width: max(4, g.size.width * x.score / top), height: 8).frame(maxHeight: .infinity) }.frame(height: 18); Text("\(x.games) games").monospacedDigit().foregroundStyle(.secondary).frame(width: 90, alignment: .trailing) }

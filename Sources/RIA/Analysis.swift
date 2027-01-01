@@ -243,13 +243,13 @@ struct OnlinePanel: View {
     /// Endgame tables, for seven pieces or fewer.
     private func evaluate(_ p: Position) async -> String {
         if let t = Tablebase.moves(p)?.first {
-            return "Endgame table: \(t.result == 0 ? "Draw" : (t.result > 0) == p.black ? "Black wins" : "White wins"), best is \(p.san(t.move, figurines: true))"
+            return "Endgame table: \(t.result == 0 ? "Draw" : (t.result > 0) == p.black ? "Black wins" : "White wins"), best is \(p.san(t.move, figurines: showFigurines))"
         }
         if (0..<64).filter({ p.board[$0] != 0 }).count <= 7 {
             guard let d = try? await Online.get("https://tablebase.lichess.ovh/standard", ["fen": p.fen]), let t = try? JSONDecoder().decode(Online.Table.self, from: d) else { return "" }
             let side = p.black ? "Black" : "White", other = p.black ? "White" : "Black"
             let s = t.category.contains("win") ? "\(side) wins" : t.category.contains("loss") ? "\(other) wins" : t.category == "draw" ? "Draw" : ""
-            let best = t.moves.first.flatMap { p.parseUCI($0.uci) }.map { ", best is \(p.san($0, figurines: true))" } ?? ""
+            let best = t.moves.first.flatMap { p.parseUCI($0.uci) }.map { ", best is \(p.san($0, figurines: showFigurines))" } ?? ""
             return s.isEmpty ? "" : "Endgame table: \(s)\(t.dtm.map { $0 == 0 ? "" : " (mate in \((abs($0) + 1) / 2))" } ?? "")\(best)"
         }
         return ""

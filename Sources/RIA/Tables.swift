@@ -112,7 +112,7 @@ struct TableCard: View {
                     if !m.isEmpty {
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             Label(r > 0 ? "Wins" : r < 0 ? "Loses" : "Draws", systemImage: r > 0 ? "checkmark.circle.fill" : r < 0 ? "xmark.circle.fill" : "equal.circle.fill").foregroundStyle(r > 0 ? Color.cbGreen : r < 0 ? .cbRed : .secondary).frame(width: 76, alignment: .leading)
-                            Flow(spacing: 6) { ForEach(m) { e in Button(position.san(e.move, figurines: true)) { play(e.move) }.buttonStyle(.bordered).controlSize(.small) } }
+                            Flow(spacing: 6) { ForEach(m) { e in Button(position.san(e.move, figurines: showFigurines)) { play(e.move) }.buttonStyle(.bordered).controlSize(.small) } }
                         }
                     }
                 }

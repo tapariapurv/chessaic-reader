@@ -46,7 +46,7 @@ struct KibitzerPane: View {
 func evalText(_ cp: Int?, _ mate: Int?) -> String { mate.map { "#\($0)" } ?? cp.map { String(format: "%+.2f", Double($0) / 100) } ?? "" }
 func line(_ l: [Move], from p: Position) -> String {
     var q = p, s = ""
-    for (i, m) in l.enumerated() { s += (q.black ? (i == 0 ? "\(q.fullmove)... " : "") : "\(q.fullmove).") + q.san(m, figurines: true) + " "; q.apply(m) }
+    for (i, m) in l.enumerated() { s += (q.black ? (i == 0 ? "\(q.fullmove)... " : "") : "\(q.fullmove).") + q.san(m, figurines: showFigurines) + " "; q.apply(m) }
     return s
 }
 
@@ -55,7 +55,7 @@ struct MoveTable: View {
     var play: (Move) -> Void
     struct Row: Identifiable { let id: Int; let san: String; let m: BookMove }
     var body: some View {
-        let rows = moves.enumerated().map { Row(id: $0.offset, san: position.san($0.element.move, figurines: true) + $0.element.symbol, m: $0.element) }
+        let rows = moves.enumerated().map { Row(id: $0.offset, san: position.san($0.element.move, figurines: showFigurines) + $0.element.symbol, m: $0.element) }
         let all = max(1, moves.reduce(0) { $0 + $1.games })
         let known = moves.contains { $0.cp != nil || $0.mate != nil }
         Table(rows) {

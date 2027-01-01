@@ -87,7 +87,7 @@ func sanLine(_ moves: [Move], from p: Position) -> String {
     var q = p, s = ""
     for (i, m) in moves.enumerated() {
         if !q.black { s += "\(q.fullmove)." } else if i == 0 { s += "\(q.fullmove)…" }
-        s += q.san(m, figurines: true) + " "; q.apply(m)
+        s += q.san(m, figurines: showFigurines) + " "; q.apply(m)
     }
     return s
 }
@@ -163,7 +163,7 @@ struct OpeningReportView: View {
     private func verdict(_ r: OpeningReport) -> String {
         let s = r.all.score, best = r.moves.filter { $0.games >= max(5, r.all.games / 20) }.max { $0.score < $1.score }
         var t = s > 57 ? "White does better than usual here." : s < 50 ? "Black does well here: White usually scores about 54 %." : "White scores about as much as in other openings."
-        if let b = r.moves.first { t += " The most common move is \(position.san(b.move, figurines: true))" + (best != nil && best!.move != b.move ? ", but \(position.san(best!.move, figurines: true)) scores better." : ", which also scores best.") }
+        if let b = r.moves.first { t += " The most common move is \(position.san(b.move, figurines: showFigurines))" + (best != nil && best!.move != b.move ? ", but \(position.san(best!.move, figurines: showFigurines)) scores better." : ", which also scores best.") }
         return t
     }
     private func line(_ m: [Move], _ g: Game) -> Game { var g = g, n = 0; for x in m { n = g.play(x, at: n) }; return g }
@@ -249,7 +249,7 @@ struct ReferencePanel: View {
             if let new {
                 if let n = new.node {
                     let at = s.game.nodes[n].parent, p = s.game.position(at: at)
-                    Text("First new move: \(p.fullmove)\(p.black ? "…" : ".")\(p.san(s.game.nodes[n].move, figurines: true))").fontWeight(.medium)
+                    Text("First new move: \(p.fullmove)\(p.black ? "…" : ".")\(p.san(s.game.nodes[n].move, figurines: showFigurines))").fontWeight(.medium)
                     Text(new.before.isEmpty ? "" : "after \(new.before.count.formatted()) earlier game\(new.before.count == 1 ? "" : "s")").foregroundStyle(.secondary)
                     Spacer()
                     Button("Go There") { s.go(n) }
