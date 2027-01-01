@@ -22,6 +22,9 @@ module.exports = async ({ calls, openWindow, app, BrowserWindow }) => {
     const cards = () => js(w, "[...document.querySelectorAll('.base > span')].map(e => e.textContent)"), top = await cards(); ok(top[0] === 'Openings' && !top.includes(got.name), 'folder ' + top)
     fs.writeFileSync(path.join(out, 'folders.png'), (await w.webContents.capturePage()).toPNG()); await js(w, "document.querySelector('.base').dispatchEvent(new MouseEvent('dblclick'))"); await wait(700); ok(String(await cards()) === got.name, 'inside')
     calls.newDatabase(w, 'Filed'); await js(w, "dispatchEvent(new KeyboardEvent('keydown', { key: 'F5' }))"); await wait(700); ok((await cards()).includes('Filed'), 'new one goes in')
+    await js(w, "[...document.querySelectorAll('.side button')][0].click()"); await wait(700); await js(w, "[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'New Folder').click()"); await wait(400)
+    await js(w, "document.querySelector('dialog[open] input').value = 'Dragged'; document.querySelector('dialog[open] .go').click()"); await wait(700); ok((await cards())[0] === 'Dragged', 'named')
+    await js(w, "{ const c = [...document.querySelectorAll('.base')], d = new DataTransfer(), f = (e, t) => e.dispatchEvent(new DragEvent(t, { dataTransfer: d, bubbles: true, cancelable: true })); const b = c.find(e => e.draggable); f(b, 'dragstart'); f(c[0], 'dragover'); f(c[0], 'drop') }"); await wait(700); ok((await js(w, "pref('groups').Dragged.length")) === 1, 'dragged in')
     w.show(); w.moveTop(); js(w, 'builderDialog()').catch(() => {}); await wait(1500); ok(await js(w, "[...document.querySelectorAll('dialog[open]')].some(d => /Database Builder/.test(d.textContent))"), 'builder opens'); fs.writeFileSync(path.join(out, 'builder.png'), (await w.webContents.capturePage()).toPNG())
   } catch (e) { log.push('FAILED ' + e.stack) }
   end()
