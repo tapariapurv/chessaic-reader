@@ -161,7 +161,7 @@ struct VideoPane: View {
                 else if let p = video.problem { note { Text(p).multilineTextAlignment(.center).frame(maxWidth: 340).textSelection(.enabled) } }
                 else if !video.follows { note { Button("Resume Lesson", systemImage: "arrow.uturn.backward") { video.follows = true; video.player.play() }.help("Take the board back to the video") } }
             } }
-            TimelineView(.periodic(from: .now, by: 0.25)) { _ in strip }
+            TimelineView(.periodic(from: .now, by: video.going ? 0.5 : 2)) { _ in strip }
         }
         .onAppear { video.player.volume = Float(volume) }.onChange(of: volume) { video.player.volume = Float(volume) }
     }

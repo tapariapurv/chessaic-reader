@@ -14,6 +14,8 @@ import SwiftUI
     private var applied = -1
     private var job: Process?
     /// Off while the user explores the board; Resume or Play turns it on again.
+    private(set) var going = false
+    private var watch: NSKeyValueObservation?
     var follows = true { didSet { if follows, !oldValue { applied = -1; tick(player.currentTime().seconds) } } }
 
     init(_ u: URL, session: Session) {
@@ -21,6 +23,7 @@ import SwiftUI
         observer = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10), queue: .main) { [weak self] t in
             MainActor.assumeIsolated { self?.tick(t.seconds) }
         }
+        watch = player.observe(\.timeControlStatus) { [weak self] p, _ in let on = p.timeControlStatus != .paused; DispatchQueue.main.async { MainActor.assumeIsolated { if self?.going != on { self?.going = on } } } }
         Task {
             events = await Task.detached { (try? Sync.events(for: u)) ?? [] }.value
             tick(0)
@@ -30,7 +33,7 @@ import SwiftUI
     func close() {
         player.pause()
         if let observer { player.removeTimeObserver(observer) }
-        observer = nil; job?.terminate()
+        observer = nil; watch = nil; job?.terminate()
     }
 
     func toggle() { if player.timeControlStatus != .paused { player.pause() } else { if !follows { follows = true }; player.play() } }
@@ -142,7 +145,22 @@ extension Array {
     private var thinking = false
     private var ready = false
     private let own: String?
-    var locked = false       // keeps analysing its position while the board moves on
+    /// Keeps analysing its position while the board moves on, and for as long as it is locked.
+    var locked = false { didSet { if locked, !oldValue, endless, running { if waiting == nil { waiting = position }; if thinking { send("stop") } else { go() } } } }
+    /// Analysis for the reader to watch, as opposed to an answer something waits for.
+    private var endless: Bool { time == nil && depthLimit == nil }
+    /// Nobody can see the app: engines that only show their lines rest, unless they are locked.
+    @ObservationIgnored private var resting = false
+    private static let all = NSHashTable<Engine>.weakObjects()
+    static func rest(_ on: Bool) { for e in all.allObjects where e.resting != on { e.rest(on) } }
+    private func rest(_ on: Bool) {
+        resting = on
+        guard endless, !locked, running else { return }
+        if on { if thinking { if waiting == nil { waiting = position }; send("stop") } } else if !thinking { go() }
+    }
+    // What the engine last said on each line. It talks far faster than anyone reads, so it is read and shown a few times a second.
+    @ObservationIgnored private var heard: [Int: [String]] = [:]
+    @ObservationIgnored private var due = false
     /// Shows what the other side would do if it were to move.
     var threat = false { didSet { if let last { analyse(last) } } }
     private var last: Position?
@@ -155,7 +173,7 @@ extension Array {
     @ObservationIgnored var depthLimit: Int?   // for opponents that do not look far
     @ObservationIgnored var depthOfLine = 14   // how many moves of a line to read
     private var reply: CheckedContinuation<(move: Move?, line: Line?), Never>?
-    init(path: String? = nil, skill: Int? = nil, ms: Int? = nil) { own = path; self.skill = skill; time = ms }
+    init(path: String? = nil, skill: Int? = nil, ms: Int? = nil) { own = path; self.skill = skill; time = ms; Self.all.add(self); resting = !NSApp.occlusionState.contains(.visible) }
 
     /// Thinks for a set time and answers with the best move; nothing when the engine is stopped or missing.
     func think(_ p: Position, ms: Int) async -> (move: Move?, line: Line?) {
@@ -186,17 +204,19 @@ extension Array {
         let pr = Process(), i = Pipe(), o = Pipe()
         pr.executableURL = URL(fileURLWithPath: far == nil ? path : "/usr/bin/ssh"); pr.standardInput = i; pr.standardOutput = o; pr.standardError = FileHandle.nullDevice
         let said = Pipe(); if let far { do { pr.arguments = try far.sshArguments() } catch { problem = error.localizedDescription; return }; pr.standardError = said }
+        if time == nil { pr.qualityOfService = .utility }   // the app and everything else on the Mac come first
+        let id = ObjectIdentifier(pr)
         o.fileHandleForReading.readabilityHandler = { [weak self] h in
             let d = h.availableData
             if d.isEmpty { h.readabilityHandler = nil; return }
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.receive(d) } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { if let self, let now = self.process, ObjectIdentifier(now) == id { self.receive(d) } } }
         }
         pr.terminationHandler = { [weak self] dead in DispatchQueue.main.async { MainActor.assumeIsolated { if self?.process === dead { self?.process = nil; self?.problem = dead.arguments?.isEmpty == false ? String(decoding: said.fileHandleForReading.availableData, as: UTF8.self).split(whereSeparator: \.isNewline).last.map(String.init) ?? "The connection to the other computer has ended." : "The engine has stopped."; self?.answer(nil) } } } }
         do { try pr.run() } catch { problem = "The engine could not be started: \(error.localizedDescription)"; return }
         process = pr; input = i.fileHandleForWriting; waiting = seen(p)
         send("uci")
     }
-    func stop() { send("quit"); link?.close(); link = nil; let p = process; process = nil; input = nil; answer(nil); lines = []; DispatchQueue.main.asyncAfter(deadline: .now() + 1) { if p?.isRunning == true { p?.terminate() } } }
+    func stop() { send("quit"); link?.close(); link = nil; let p = process; process = nil; input = nil; thinking = false; waiting = nil; answer(nil); heard = [:]; lines = []; DispatchQueue.main.asyncAfter(deadline: .now() + 1) { if p?.isRunning == true { p?.terminate() } } }
     func analyse(_ p: Position) {
         guard running, !locked else { return }
         let p = seen(p)
@@ -205,12 +225,14 @@ extension Array {
         if thinking { send("stop") } else { go() }
     }
     private func go() {
-        guard ready, let p = waiting else { return }
-        waiting = nil; position = p; lines = []
+        guard ready, let p = waiting, !(resting && endless && !locked) else { return }
+        waiting = nil; heard = [:]; if position != p { lines = [] }; position = p
         if p.legalMoves().isEmpty { return }
         thinking = true
-        send("position fen \(p.fen)"); send(depthLimit.map { "go depth \($0)" } ?? time.map { "go movetime \($0)" } ?? "go infinite")
+        send("position fen \(p.fen)"); send(depthLimit.map { "go depth \($0)" } ?? time.map { "go movetime \($0)" } ?? (locked ? "go infinite" : "go movetime \(Self.patience)"))
     }
+    /// How long a position is looked at, in ms; an engine left on would keep the Mac busy for hours. Locked, it goes on.
+    private static let patience = 120_000
     private func send(_ s: String) {
         if let link { return link.send(s) }
         guard let s = far == nil ? s : RemoteEngine.clean(s, cores: max(1, far!.cores), exact: true) else { return }
@@ -218,9 +240,11 @@ extension Array {
 
     private func receive(_ d: Data) {
         buffer += d
-        while let nl = buffer.firstIndex(of: 10) {
-            let line = String(decoding: buffer[buffer.startIndex..<nl], as: UTF8.self).trimmingCharacters(in: .whitespaces)
-            buffer = buffer.subdata(in: buffer.index(after: nl)..<buffer.endIndex)
+        guard let end = buffer.lastIndex(of: 10) else { return }
+        let whole = buffer[buffer.startIndex..<end].split(separator: 10); buffer = Data(buffer[(end + 1)...])
+        for l in whole {
+            let line = String(decoding: l, as: UTF8.self).trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("info "), waiting != nil || !line.contains(" pv ") { continue }
             let w = line.split(separator: " ").map(String.init)
             switch w.first {
             case "id" where w.count > 2 && w[1] == "name": name = w[2...].joined(separator: " ")
@@ -228,18 +252,25 @@ extension Array {
                 greeted = true; let d = UserDefaults.standard
                 send("setoption name MultiPV value \(time != nil ? multi ?? 1 : max(1, d.integer(forKey: "multipv")))")
                 if let skill { send("setoption name Skill Level value \(skill)") }
-                send("setoption name Threads value \(threads ?? (d.integer(forKey: "threads") > 0 ? d.integer(forKey: "threads") : max(1, ProcessInfo.processInfo.activeProcessorCount / 2)))")
+                send("setoption name Threads value \(threads ?? (d.integer(forKey: "threads") > 0 ? d.integer(forKey: "threads") : max(1, ProcessInfo.processInfo.activeProcessorCount / (time == nil ? 4 : 2))))")
                 if let t = Tablebase.folder { send("setoption name SyzygyPath value \(t)") }
                 send("isready")
             case "readyok": ready = true; go()
-            case "bestmove": thinking = false; if waiting == nil, let position { answer(w.count > 1 ? position.parseUCI(w[1]) : nil) }; if waiting != nil { go() }
-            case "info": if waiting == nil { info(w) }
+            case "bestmove": thinking = false; if waiting == nil { show(); if endless { speed = "Done" } }; if waiting == nil, let position { answer(w.count > 1 ? position.parseUCI(w[1]) : nil) }; if waiting != nil { go() }
+            case "info":
+                if !w.contains("upperbound"), !w.contains("lowerbound") { heard[w.firstIndex(of: "multipv").flatMap { $0 + 1 < w.count ? Int(w[$0 + 1]) : nil } ?? 1] = w }
+                if !due { due = true; DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in MainActor.assumeIsolated { self?.due = false; self?.show() } } }
             default: break
             }
         }
     }
-    private func info(_ w: [String]) {
-        guard let p = position, let k = w.firstIndex(of: "pv"), !w.contains("upperbound"), !w.contains("lowerbound") else { return }
+    private func show() {
+        guard !heard.isEmpty else { return }
+        var l = lines; for (_, w) in heard { info(w, &l) }
+        heard = [:]; lines = l.sorted { $0.id < $1.id }
+    }
+    private func info(_ w: [String], _ lines: inout [Line]) {
+        guard let p = position, let k = w.firstIndex(of: "pv") else { return }
         func num(_ n: String) -> Int? { w.firstIndex(of: n).flatMap { $0 + 1 < w.count ? Int(w[$0 + 1]) : nil } }
         var l = Line(id: num("multipv") ?? 1); l.depth = num("depth") ?? 0
         let sign = p.black ? -1 : 1
@@ -247,9 +278,9 @@ extension Array {
         else if let c = num("cp") { let v = Double(c * sign) / 100; l.score = String(format: "%+.2f", v); l.cp = c * sign; l.white = winChance(l.cp) }
         var q = p
         for u in w[(k + 1)...].prefix(depthOfLine) { guard let m = q.parseUCI(u) else { break }; l.pv.append(m); q.apply(m) }
-        if let i = lines.firstIndex(where: { $0.id == l.id }) { lines[i] = l } else { lines.append(l); lines.sort { $0.id < $1.id } }
+        if let i = lines.firstIndex(where: { $0.id == l.id }) { lines[i] = l } else { lines.append(l) }
         if l.id == 1, l.depth >= 20, time == nil, skill == nil { Online.book.keep(p, .init(cp: l.cp, mate: l.mate, depth: l.depth, source: name, line: l.pv.map(\.uci))) }
-        if let n = num("nps") { speed = n > 1_000_000 ? String(format: "%.1f MN/s", Double(n) / 1e6) : "\(n / 1000) kN/s" }
+        if l.id == 1, let n = num("nps") { speed = n > 1_000_000 ? String(format: "%.1f MN/s", Double(n) / 1e6) : "\(n / 1000) kN/s" }
     }
 }
 

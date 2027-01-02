@@ -97,7 +97,14 @@ final class BoardNSView: NSView {
         return turned ? (7 - f) * 8 + 7 - r : f * 8 + r
     }
     override func viewDidMoveToWindow() { DispatchQueue.main.async { [weak self] in if let self, onSquare == nil { window?.makeFirstResponder(self) } } } // the arrow keys work at once
-    func update() { selected = nil; drag = nil; targets = []; needsDisplay = true; setAccessibilityLabel(spoken) }
+    private var at: [AnyHashable] = [], look: [AnyHashable] = []
+    /// Draws again only when something on the board has changed; a piece in the hand stays there while an engine reports.
+    func update() {
+        let d = UserDefaults.standard, a: [AnyHashable] = [position, turned, canMove, frozen]
+        let l: [AnyHashable] = [last, coordinates, showLast, squares.flatMap { [$0.color, $0.square] }, arrows.flatMap { [$0.color, $0.from, $0.to] }, hints, badge.map { [$0.kind.rawValue, $0.square] }, d.string(forKey: "board"), d.string(forKey: "pieces")]
+        if a != at { at = a; selected = nil; drag = nil; targets = []; setAccessibilityLabel(spoken) } else if l == look { return }
+        look = l; needsDisplay = true
+    }
     private var spoken: String {
         let names = ["", "king", "queen", "knight", "bishop", "rook", "pawn"]
         return "Chess board. " + (0..<64).filter { position.board[$0] > 0 }.map { "\(position.board[$0] > 8 ? "Black" : "White") \(names[Int(position.board[$0]) & 7]) \(squareName($0))" }.joined(separator: ", ")

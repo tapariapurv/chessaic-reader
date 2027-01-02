@@ -18,6 +18,9 @@ import UniformTypeIdentifiers
 }
 final class Delegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
+        // Writing to an engine that has just stopped would otherwise end the whole app, without a crash report.
+        signal(SIGPIPE, SIG_IGN)
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeOcclusionStateNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { Engine.rest(!NSApp.occlusionState.contains(.visible)) } }
         Cloud.shared.start()
         Task { try? await Task.sleep(for: .seconds(15)); await OnlineDatabase.shared.daily(); await Updater.daily() }
         Task { try? await Task.sleep(for: .seconds(8)); await Library.shared.follow() }

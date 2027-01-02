@@ -451,7 +451,7 @@ nonisolated(unsafe) let ops: [String: (J) throws -> Any] = [
         let tried = (j["tried"] as? [J] ?? []).compactMap { t in p.parseUCI(t.s("u")).map { ($0, line(t, p.after($0))) } }
         return ["system": Brief.system, "text": Brief.facts(d.g, n, lines: (j["lines"] as? [J] ?? []).map { line($0, p) }, tried: tried, review: d.review), "at": n == 0 ? "Starting position" : Brief.text([d.g.nodes[n].move], from: d.g.position(at: d.g.nodes[n].parent))] as J
     },
-    "tasks": { j in let t = try doc(j).tasks; return ["system": Brief.commentator, "parts": stride(from: 0, to: t.count, by: 6).map { Brief.prompt(Array(t[$0..<min($0 + 6, t.count)])) }] as J },
+    "tasks": { j in let t = try doc(j).tasks; return ["system": Brief.commentator, "again": Brief.again, "parts": stride(from: 0, to: t.count, by: 10).map { Brief.prompt(Array(t[$0..<min($0 + 10, t.count)])) }] as J },
     "comments": { j in let t = try doc(j).tasks; return Dictionary(uniqueKeysWithValues: Brief.comments(j.s("answer"), t).map { (String($0), $1) }) },
     "fen": { j in try pos(j).fen },
     "opening": { j in Openings.name(try pos(j)).map { "\($0.eco) \($0.name)" } ?? "" },

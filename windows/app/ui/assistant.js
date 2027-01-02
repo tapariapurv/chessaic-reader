@@ -8,13 +8,26 @@ function askAI(system, talk, said) { const id = aiLast += 'a'; if (said) aiWaiti
 
 // ——— Comments for the review
 const stopRemarks = X => { X.remarking?.job?.stop(); X.remarking = null; X.remarkProblem = null }
-/** Has the model put the key moves into words. The engine's own notes stay until a comment arrives, and whenever one does not hold up. */
+/** Has the model put the moves into words. The engine's own notes stay until a comment arrives, and whenever one does not hold up. */
 async function remark(X) {
   stopRemarks(X); X.remarks = {}; await aiLoad(); if (!aiNow.ready || !aiNow.reviews) return
   const run = X.remarking = {}, { gid } = X.st, draw = () => X.panel?.update('remarks')
   try {
-    const t = await core('tasks', { gid }); if (t.parts.length) draw()
-    for (const p of t.parts) { if (X.remarking !== run) return; run.job = askAI(t.system, [{ mine: true, text: p }]); const a = await core('comments', { gid, answer: await run.job }); if (X.remarking !== run) return; Object.assign(X.remarks, a); draw() }
+    const t = await core('tasks', { gid }), left = t.parts.map(text => ({ text, tries: 0 })); if (left.length) draw()
+    while (left.length) {
+      const p = left.shift(); let a
+      try { run.job = askAI(t.system, [{ mine: true, text: p.text }]); a = await core('comments', { gid, answer: await run.job }) } catch (e) {
+        if (X.remarking !== run || e.message === 'cancelled') return
+        X.remarkProblem = e.message; draw(); if (p.tries === 3) break
+        // Often the service is only busy, or counts requests by the minute.
+        left.unshift({ ...p, tries: p.tries + 1 }); await new Promise(r => setTimeout(r, [4e3, 15e3, 45e3][p.tries])); if (X.remarking !== run) return; continue
+      }
+      if (X.remarking !== run) return
+      Object.assign(X.remarks, a); X.remarkProblem = null; draw()
+      // Moves the answer left out, or got wrong, are asked for once more.
+      const missing = p.text.split('\n').filter(l => /^\d+: /.test(l) && !a[l.split(':')[0] - 1])
+      if (missing.length && !p.again) left.push({ text: `${t.again}\n${missing.join('\n')}`, tries: 0, again: true })
+    }
   } catch (e) { if (X.remarking === run && e.message !== 'cancelled') X.remarkProblem = e.message }
   if (X.remarking === run) { X.remarking = null; draw() }
 }

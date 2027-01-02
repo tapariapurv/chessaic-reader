@@ -97,10 +97,11 @@ extension Session {
         finding = Finding(index: i, parent: parent, best: best, chance: black ? 1 - judged[i].chance : judged[i].chance, said: "\(position.san(game.nodes[line[i]].move)) is what was played. Look for something else.")
         if show { showBest() }
     }
-    func showBest() { finding?.said = "The best move is \(finding.map { position.san($0.best) } ?? "")."; finding?.over = true; finding?.good = nil }
-    func backToGame() { guard let f = finding else { return }; finding = nil; found.insert(f.index); go(game.mainline[f.index]) }
+    /// Works on a copy: reading `finding` while writing to it ends the app.
+    func showBest() { guard var f = finding else { return }; f.said = "The best move is \(position.san(f.best))."; f.over = true; f.good = nil; finding = f }
+    func backToGame() { guard let f = finding else { return }; finding = nil; found.insert(f.index); let l = game.mainline; if l.indices.contains(f.index) { go(l[f.index]) } }
     func tryMove(_ m: Move) {
-        guard let f = finding, !f.over, !f.busy else { return }
+        guard let f = finding, !f.over, !f.busy, game.mainline.indices.contains(f.index) else { return }
         let p = position, san = p.san(m)
         if m == game.nodes[game.mainline[f.index]].move { finding?.said = "\(san) is what was played. Look for something else."; finding?.good = false; return }
         finding?.busy = true; finding?.said = "Let me look at \(san)…"; finding?.good = nil

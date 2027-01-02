@@ -137,13 +137,13 @@ public enum Brief {
     Use only the moves in that item's facts. No praise, no exclamation marks, no evaluations in numbers.
     Answer with one line for each item, starting with its number and a colon, and nothing else.
     """
-    /// The moves worth a comment of their own, each with what is known about it.
-    public static func tasks(_ g: Game, _ r: Review, _ v: [MoveVerdict], limit: Int = 24) -> [Task] {
+    /// The moves out of the book, each with what is known about it: those that mattered first, then the rest.
+    public static func tasks(_ g: Game, _ r: Review, _ v: [MoveVerdict], limit: Int = .max) -> [Task] {
         guard r.fits(g), v.count == r.entries.count + 1 else { return [] }
-        let keys = r.entries.indices.filter { r.entries[$0].kind.key }, main = g.mainline
+        let all = r.entries.indices.filter { r.entries[$0].kind != .book }, main = g.mainline
         // When there are too many, the ones that swung the game most.
-        let l = Set(keys.sorted { abs(v[$0].chance - v[$0 + 1].chance) > abs(v[$1].chance - v[$1 + 1].chance) }.prefix(limit))
-        return keys.filter(l.contains).map { i in
+        let keys = Set(all.filter { r.entries[$0].kind.key }.sorted { abs(v[$0].chance - v[$0 + 1].chance) > abs(v[$1].chance - v[$1 + 1].chance) }.prefix(limit))
+        return (all.filter(keys.contains) + all.filter { !r.entries[$0].kind.key }).prefix(limit).map { i in
             let e = r.entries[i], p = g.position(at: g.nodes[main[i]].parent), q = p.after(e.move)
             var s = ["\(p.black ? "Black" : "White") played \(text([e.move], from: p)) (\(e.kind.label.lowercased())). \(e.note) \(e.insight)"]
             if let b = v[i].best.first, b != e.move { s.append("Better: \(text(v[i].best.prefix(5), from: p)). \(insight(p, b))") }
@@ -152,21 +152,39 @@ public enum Brief {
             return Task(index: i, facts: s.joined(separator: " "))
         }
     }
-    public static func prompt(_ t: [Task]) -> String { t.map { "\($0.index + 1): \($0.facts)" }.joined(separator: "\n") }
-    /// The comments in an answer, by move. One that names a move its facts do not is thrown away: the model made it up.
+    public static let again = "Comment on every item. Name no move that is not in its facts, and start each line with the item's number."
+    public static func prompt(_ t: [Task], again: Bool = false) -> String {
+        (again ? Self.again + "\n" : "") + t.map { "\($0.index + 1): \($0.facts)" }.joined(separator: "\n")
+    }
+    /// A text by its sentences; the point of a move number ends none.
+    static func sentences(_ s: String) -> [String] {
+        var out: [String] = []
+        for w in s.split(separator: " ") {
+            if let l = out.last, let c = l.last, !".!?".contains(c) || l.dropLast().last?.isNumber == true && l.split(separator: " ").last?.allSatisfy({ $0.isNumber || $0 == "." }) == true { out[out.count - 1] = l + " " + w } else { out.append(String(w)) }
+        }
+        return out
+    }
+    /// A comment without what gives the better move away; nil when nothing is left.
+    public static func secret(_ s: String, best: String) -> String? {
+        let b = best.filter { !"+#".contains($0) }, l = sentences(s).filter { !$0.contains(b) && $0.firstMatch(of: #/\b(?:better|best|instead|should have|could have)\b/#.ignoresCase()) == nil }
+        return l.isEmpty ? nil : l.joined(separator: " ")
+    }
+    /// The comments in an answer, by move. A sentence that names a move its facts do not is left out: the model made it up.
     public static func comments(_ answer: String, _ t: [Task]) -> [Int: String] {
         var out: [Int: String] = [:]
-        for l in answer.split(separator: "\n") {
-            guard let m = l.firstMatch(of: #/^[\s*#\-]*(\d+)\**\s*[:.)]\**\s*(.+)$/#), let n = Int(m.1), let task = t.first(where: { $0.index == n - 1 }) else { continue }
+        // Some models put the number on a line of its own.
+        for l in answer.replacing(#/(\d\**\s*:\**)\s*\n+/#, with: { "\($0.1) " }).split(separator: "\n") {
+            guard let m = l.firstMatch(of: #/^[\s*#\-]*(?:Item |Move )?(\d+)\**\s*[:.)]\**\s*(.+)$/#), let n = Int(m.1), let task = t.first(where: { $0.index == n - 1 }) else { continue }
             let said = String(m.2).replacingOccurrences(of: "**", with: "").trimmingCharacters(in: .whitespaces)
-            let known = moves(task.facts)
-            if said.count > 12, said.count < 600, moves(said).allSatisfy({ known.contains($0) }) { out[n - 1] = said }
+            let known = moves(task.facts), kept = sentences(said).filter { moves($0).isSubset(of: known) }.joined(separator: " ")
+            if kept.count > 12, kept.count < 900 { out[n - 1] = kept }
         }
         return out
     }
     /// The piece moves, captures and castlings a text names; bare squares may be just squares.
+    /// Nbxd2 and Nd2 are the same to a reader.
     static func moves(_ s: String) -> Set<String> {
-        Set(s.matches(of: #/O-O(-O)?|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8]/#).map { String($0.0) })
+        Set(s.matches(of: #/O-O(-O)?|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8]/#).map { let m = String($0.0); return "KQRBN".contains(m.first!) ? "\(m.first!)\(m.suffix(2))" : m })
     }
     /// An answer as it is shown: without the thoughts some local models write out first.
     public static func clean(_ s: String) -> String {

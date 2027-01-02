@@ -93,7 +93,7 @@ public func selfTest() throws -> [String] {
     if let r = Review(start: duel.start, moves: dm, verdicts: dv) {
         if r.entries.map(\.kind) != [.best, .best, .great] || r.entries[2].note != "The only move that holds." { bad.append("review only move: \(r.entries.map(\.note))") }
         let t = Brief.tasks(duel, r, dv), f = Brief.facts(duel, duel.mainline[1], lines: [Brief.Line(cp: 30, mate: nil, depth: 9, moves: [dm[2]])], review: r)
-        if t.map(\.index) != [2] || Brief.comments("3: Nf3 brings out the knight and hits e5.", t).count != 1 || !Brief.comments("3: Better was Qh5, which wins at once.", t).isEmpty { bad.append("comments: \(t.map(\.facts))") }
+        if t.map(\.index) != [2, 0, 1] || Brief.comments("3: Nf3 brings out the knight and hits e5.", t).count != 1 || !Brief.comments("3: Better was Qh5, which wins at once.", t).isEmpty || Brief.comments("**3:**\nNf3 brings out the knight. After 3. Qh5 White wins.", t) != [2: "Nf3 brings out the knight."] || Brief.secret("It drops a pawn. Nf3 was better.", best: "Nf3+") != "It drops a pawn." { bad.append("comments: \(t.map(\.facts))") }
         if !f.contains("Engine line 1 (+0.30): 2.Nf3") || Brief.named("why not Bc4 or Ke4?", duel.position(at: duel.mainline[1])).count != 1 || Brief.clean("<think>a</think> b") != "b" { bad.append("brief: \(f)") }
     } else { bad.append("review second best") }
     if reviewed("1. e4 *", [30, 30], []).1?.black != nil { bad.append("review of one move") }

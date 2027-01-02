@@ -16,7 +16,8 @@ extension Session {
     /// Steps to the next move that fits, starting over at the end.
     func seek(_ step: Int, _ fits: (Review.Entry) -> Bool) {
         guard let r = reviewed else { return }
-        let n = r.entries.count, from = reviewIndex ?? (step > 0 ? -1 : n)
+        let n = r.entries.count; guard n > 0 else { return }
+        let from = reviewIndex ?? (step > 0 ? -1 : n)
         if let i = (1...n).lazy.map({ ((from + $0 * step) % n + n) % n }).first(where: { fits(r.entries[$0]) }) { go(game.mainline[i]) }
     }
 }
@@ -84,8 +85,9 @@ struct ReviewPanel: View {
             ScrollView {
                 VStack(spacing: 10) {
                     Text(Coach.sum(r, session.game)).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                    if session.remarker != nil { Label("\(AI.shared.title) is writing comments on the key moves.", systemImage: "sparkles").font(.system(size: 12)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
-                    if let t = session.remarkProblem { Text("No comments from the model: \(t)").font(.system(size: 12)).foregroundStyle(Color.cbRed).frame(maxWidth: .infinity, alignment: .leading) }
+                    if session.remarker != nil { Label("\(AI.shared.title) is writing comments on the moves.", systemImage: "sparkles").font(.system(size: 12)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
+                    if let t = session.remarkProblem { Text("\(AI.shared.title) could not write all comments: \(t)").font(.system(size: 12)).foregroundStyle(Color.cbRed).frame(maxWidth: .infinity, alignment: .leading) }
+                    if session.remarker == nil, AI.shared.reviews, AI.shared.ready, session.remarks.isEmpty || session.remarkProblem != nil { Button("Have \(AI.shared.title) Write the Comments", systemImage: "sparkles") { session.remark(r, session.judged) }.buttonStyle(.borderless).frame(maxWidth: .infinity, alignment: .leading) }
                     if session.game.profile.count > 1 { EvalGraph(session: session, review: r, height: 80).padding(.horizontal, -8) }
                     row("") { player(h.white, false) } _: { player(h.black, true) }
                     Divider()
@@ -154,6 +156,7 @@ struct ReviewPanel: View {
                             }
                             HStack(spacing: 7) { Badge(kind: e.kind); Text(e.kind.label).font(.system(size: 13, weight: .semibold)).foregroundStyle(ink(e.kind)) }
                             Text(words(r, i, p.san(e.move))).font(.system(size: 14)).lineSpacing(2).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                            if AI.shared.reviews, AI.shared.ready, e.kind != .book { Text(session.remarks[i] != nil ? "Written by \(AI.shared.title)" : session.remarker != nil ? "\(AI.shared.title) is still writing. This is the engine’s note." : "The engine’s note").font(.system(size: 11)).foregroundStyle(.secondary) }
                         }
                     } else { Text(session.node == 0 ? "Step through the game with Next or the arrow keys." : "This is a line of your own. Next goes back to the game.").font(.system(size: 14)) }
                 }.frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
@@ -180,7 +183,12 @@ struct ReviewPanel: View {
     }
     /// The better move stays a secret until the reader has had a chance to find it.
     private func hidden(_ r: Review, _ i: Int?) -> Bool { i.map { r.entries[$0].kind.slip && !session.found.contains($0) && session.judged.indices.contains($0) && !session.judged[$0].best.isEmpty } ?? false }
-    private func words(_ r: Review, _ i: Int, _ san: String) -> String { let t = Coach.say(r.entries[i], i, san); return hidden(r, i) ? Session.spoiler(t) : session.remarks[i] ?? t }
+    private func words(_ r: Review, _ i: Int, _ san: String) -> String { 
+        let t = Coach.say(r.entries[i], i, san)
+        guard hidden(r, i) else { return session.remarks[i] ?? t }
+        let p = session.game.position(at: session.game.nodes[session.node].parent)
+        return session.remarks[i].flatMap { Brief.secret($0, best: p.san(session.judged[i].best[0])) } ?? Session.spoiler(t)
+    }
     private func key(_ t: String, _ i: String, _ on: Bool, _ a: @escaping () -> Void) -> some View { Button(t, systemImage: i, action: a).labelStyle(.iconOnly).buttonStyle(WideStyle()).disabled(!on).help(t) }
     private func next(_ last: Bool) {
         if last { return show(moves: false) }

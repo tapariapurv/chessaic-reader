@@ -32,7 +32,7 @@ import SwiftUI
     // Full analysis and a game against the engine, see Analysis.swift.
     var analysis: Double?
     var review: Review?
-    var remarks: [Int: String] = [:]             // the model's comments on the key moves
+    var remarks: [Int: String] = [:]             // the model's comments on the moves
     var remarker: Task<Void, Never>?
     var remarkProblem: String?
     var walking = false                          // the review shows the moves, not the summary
@@ -64,7 +64,7 @@ import SwiftUI
 
     private func reset() {
         video?.close(); video = nil; text = nil; autoplay = false; choosing = nil; solved = []; edited = false; undo = []; redo = []; hasContent = true; frozen = nil; training = false
-        stopAnalysis(); stopPlaying(); review = nil; judged = []; finding = nil; found = []; match = nil; drill = nil
+        stopAnalysis(); stopPlaying(); hush(); review = nil; judged = []; finding = nil; found = []; match = nil; drill = nil
     }
     func open(_ m: DatabaseModel, _ i: Int) {
         do {
@@ -171,7 +171,7 @@ import SwiftUI
         for e in kibitzers where e.running { e.stop(); e.start(position) }
     }
     /// The window is gone.
-    func end() { video?.close(); video = nil; autoplay = false; removeKibitzers(); monte.stop(); bar = false; hints = false; stopAnalysis(); stopPlaying() }
+    func end() { video?.close(); video = nil; autoplay = false; removeKibitzers(); monte.stop(); bar = false; hints = false; stopAnalysis(); stopPlaying(); hush() }
 
     // MARK: Editing
 

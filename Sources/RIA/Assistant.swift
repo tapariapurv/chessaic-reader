@@ -158,21 +158,35 @@ enum AIService: String, CaseIterable, Identifiable {
 extension Session {
     /// Has the model put the key moves into words. The engine’s own notes stay until a comment arrives, and whenever one does not hold up.
     func remark(_ r: Review, _ v: [MoveVerdict]) {
-        remarker?.cancel(); remarkProblem = nil
-        let ai = AI.shared, l = Brief.tasks(game, r, v, limit: ai.small ? 12 : 24), n = ai.small ? 1 : 6
+        hush()
+        let ai = AI.shared, l = Brief.tasks(game, r, v, limit: ai.small ? 12 : .max), n = ai.small ? 1 : 10
         guard ai.reviews, ai.ready, !l.isEmpty else { return }
+        var left = stride(from: 0, to: l.count, by: n).map { (part: Array(l[$0..<min($0 + n, l.count)]), tries: 0, again: false) }
         remarker = Task { [weak self] in
-            for i in stride(from: 0, to: l.count, by: n) {
-                let part = Array(l[i..<min(i + n, l.count)])
+            while let (part, tries, again) = left.first {
+                left.removeFirst()
                 do {
-                    let a = Brief.comments(try await ai.whole(Brief.commentator, Brief.prompt(part)), part)
-                    guard let self, !Task.isCancelled, self.reviewed != nil else { return }
-                    self.remarks.merge(a) { $1 }
-                } catch { if !Task.isCancelled, !ai.small { self?.remarkProblem = error.localizedDescription; break } }   // the small model turns down single moves now and then
+                    let a = Brief.comments(try await ai.whole(Brief.commentator, Brief.prompt(part, again: again)), part)
+                    guard let self, !Task.isCancelled else { return }
+                    self.remarks.merge(a) { $1 }; self.remarkProblem = nil
+                    // Moves the answer left out, or got wrong, are asked for once more.
+                    let missing = part.filter { a[$0.index] == nil }
+                    if !missing.isEmpty, !again { left.append((missing, 0, true)) }
+                } catch {
+                    guard !Task.isCancelled, self != nil else { return }
+                    if ai.small { continue }
+                    self?.remarkProblem = error.localizedDescription
+                    if tries == 3 { break }
+                    // Often the service is only busy, or counts requests by the minute.
+                    left.insert((part, tries + 1, again), at: 0)
+                    try? await Task.sleep(for: .seconds([4, 15, 45][tries]))
+                    if Task.isCancelled { return }
+                }
             }
-            if !Task.isCancelled { self?.remarker = nil }
+            self?.remarker = nil
         }
     }
+    func hush() { remarker?.cancel(); remarker = nil; remarks = [:]; remarkProblem = nil }
 }
 
 // MARK: The chat

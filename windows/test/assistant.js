@@ -4,11 +4,15 @@ const pgn = '[Event "Paris"]\n[White "Morphy, Paul"]\n[Black "Duke Karl"]\n[Date
 module.exports = async ({ calls, openWindow, app, BrowserWindow }) => {
   const log = [], done = c => { fs.writeFileSync(path.join(out, 'result.txt'), [...log, c ? 'FAILED' : 'PASSED'].join('\n')); app.exit(c) }, ok = (n, v) => { log.push(`${v ? 'ok' : 'NOT OK'} ${n}`); if (!v) throw new Error(n) }
   setTimeout(() => { log.push('too slow'); done(1) }, 110000); const asked = []
+  let failed = false
   const server = http.createServer((q, r) => {
     let b = ''; q.on('data', d => b += d).on('end', () => {
       if (q.url === '/v1/models') return r.end(JSON.stringify({ data: [{ id: 'tiny-chess' }, { id: 'nomic-embed' }] }))
       if (q.url === '/move/models') { r.writeHead(302, { Location: 'http://localhost:9/' }); return r.end() }
       const j = JSON.parse(b); asked.push({ key: q.headers.authorization, ...j }); const say = (...l) => { l.forEach(t => r.write('data: ' + JSON.stringify({ choices: [{ delta: { content: t } }] }) + '\n\n')); r.end('data: [DONE]\n\n') }
+      const text = j.messages.at(-1).content, items = text.match(/^\d+(?=: )/gm)
+      // The first request for comments fails, and the next leaves a move out: both have to be asked for again.
+      if (items && !/QUESTION/.test(text)) { if (!failed) { failed = true; r.writeHead(503); return r.end('busy') }; return say(items.slice(/^Comment on every/.test(text) || items.length < 2 ? 0 : 1).map(n => `${n}: A calm move that keeps the balance.`).join('\n')) }
       if (/QUESTION/.test(j.messages.at(-1).content)) say('<think>hm</think>', 'The **knight** ', 'is <i>strong</i>.'); else say('ready')
     })
   }).listen(0, '127.0.0.1'); await new Promise(y => server.on('listening', y)); const url = `http://127.0.0.1:${server.address().port}/`
@@ -19,7 +23,7 @@ module.exports = async ({ calls, openWindow, app, BrowserWindow }) => {
     ok('models', (await j(`return (await A.aiModels()).join()`)) === 'tiny-chess'); ok('model chosen', await j(`await aiLoad(); return aiNow.ready && aiNow.home && aiNow.key`))
     ok('key kept out of reach', !(await j(`return JSON.stringify([settings, aiNow])`)).includes('secret') && !fs.readFileSync(path.join(app.getPath('userData'), 'ai-keys.json'), 'utf8').includes('secret'))
     await j(`await A.set('ai.url.custom', '${url}move')`); ok('no redirects', /Nothing answers/.test(await j(`return A.aiModels().catch(e => e.message)`))); await j(`await A.set('ai.url.custom', 'http://example.com/v1')`); ok('https outside', /https/.test(await j(`return A.aiModels().catch(e => e.message)`))); await j(`await A.set('ai.url.custom', '${url}v1'); await aiLoad()`)
-    await j(`await X.go(0); await X.reviewGame()`); ok('review', await j(`return X.review.entries.length === 22 && X.verdicts.some(v => v.second != null)`)); ok('comments asked for', await until(`!X.remarking`) && asked.some(a => !/QUESTION/.test(a.messages[1].content)) && asked[0].key === 'Bearer secret'); await shot('1-summary')
+    await j(`await X.go(0); await X.reviewGame()`); ok('review', await j(`return X.review.entries.length === 22 && X.verdicts.some(v => v.second != null)`)); ok('comments asked for', await until(`!X.remarking`) && asked.some(a => !/QUESTION/.test(a.messages[1].content)) && asked[0].key === 'Bearer secret'); ok('every move has its comment', await j(`return !X.remarkProblem && X.review.entries.every((e, i) => e.kind === 9 || X.remarks[i])`)); await shot('1-summary')
     await key('ArrowRight'); ok('arrow steps in', await j(`return X.walking && X.node === X.st.main.filter(i => i)[0] && !!$('.told h3')`)); for (let i = 0; i < 3; i++) await key('ArrowRight'); ok('arrows walk', await j(`return X.node === X.st.main.filter(i => i)[3]`)); await key('ArrowLeft'); ok('and back', await j(`return X.node === X.st.main.filter(i => i)[2]`)); ok('highlight stays in the list', await j(`return getComputedStyle($('.mrow .cur')).position === 'static'`)); await shot('2-walk')
     await j(`await X.go(X.st.main.filter(i => i)[X.review.entries.findIndex(isSlip)])`); await shot('3-slip')
     await key('j', ', ctrlKey: true'); ok('chat opens', await j(`return !X.chat.el.hidden && document.activeElement.tagName === 'TEXTAREA'`)); await shot('4-chat')
